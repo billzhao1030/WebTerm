@@ -1,7 +1,7 @@
 {
   "name": "webterm-app",
   "productName": "WebTerm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "WebTerm desktop app: your terminals, running on another computer",
   "homepage": "https://github.com/billzhao1030/WebTerm",
   "author": "billzhao1030 <billzhao1030@users.noreply.github.com>",

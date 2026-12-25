@@ -23,6 +23,7 @@ function createGroupActions(group) {
     el('button', { title, onclick: () => createSession({ referenceGroup: group, direction }) }, icon(name));
   return {
     element: el('div', { className: 'group-actions' },
+      el('button', { title: t`搜索输出`, onclick: () => finder.open(group.activePanel?.view.content) }, icon('find')),
       split('right', 'right', t`在右边新建一个终端`), split('below', 'below', t`在下面新建一个终端`)),
     init() {},
     dispose() {},
@@ -53,7 +54,7 @@ function createDock() {
   });
   created.onDidAddPanel(renderSide);
   created.onDidRemovePanel(renderSide);
-  created.onDidActivePanelChange(renderSide);
+  created.onDidActivePanelChange(() => { showOne(); readNews(); renderSide(); });
   // 从侧栏拖进来的终端，放哪边就停哪边
   created.onUnhandledDragOver((event) => { if (dragged) event.accept(); });
   created.onDidDrop(({ position, group }) => { if (dragged) placeSession(dragged, position, group); });
@@ -220,7 +221,10 @@ async function saveLayout() {
   clearTimeout(saveTimer);
   saveTimer = null;
   // 别的设备上开着没人看的旧页面不该盖掉这边的布局
-  if (document.hasFocus()) await api('PUT', '/api/layout', dock.toJSON()).catch(toastError);
+  if (!document.hasFocus()) return;
+  const layout = dock.toJSON();
+  delete layout.grid.maximizedNode; // 手机上的放大只管手机
+  await api('PUT', '/api/layout', layout).catch(toastError);
 }
 
 async function loadLayout() {
@@ -242,6 +246,7 @@ async function loadLayout() {
     }
   }
   dock.onDidLayoutChange(saveLayoutSoon);
+  showOne();
   focusActive();
   await refreshSessions();
   const { panels } = dock;
@@ -279,7 +284,7 @@ function createRow(address) {
     showRowMenu(address, event.clientX, event.clientY);
   };
   const open = () => openSession(address, undefined, sessions.find((s) => s.name === address));
-  row.onclick = () => { if (!name.renaming) open(); };
+  row.onclick = () => { if (!name.renaming) { open(); setDrawer(false); } };
   row.onkeydown = (event) => { if (event.target === row && event.key === 'Enter') open(); };
   name.ondblclick = () => renameInline(name, address);
   row.ondragstart = (event) => {
@@ -289,7 +294,9 @@ function createRow(address) {
     event.dataTransfer.effectAllowed = 'move';
   };
   row.ondragend = () => { dragged = null; };
-  row.update = ({ own, title, cwd, command, created, windows, gone }) => {
+  row.update = (session) => {
+    const { own, title, cwd, command, created, windows, gone } = session;
+    const news = !gone && newsOf(session);
     const panel = panelOf(address);
     const view = panel?.view.content;
     const where = view?.cwd || cwd || '';
@@ -297,8 +304,9 @@ function createRow(address) {
     const busy = command && !SHELLS.has(command) ? command : view?.running;
     if (!name.renaming) name.textContent = label;
     badge.textContent = [...label][0] ?? '';
-    info.textContent = gone ? t`已经不在了` : [busy ? t`${busy} 在跑` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
+    info.textContent = gone ? t`已经不在了` : news ? newsBrief(news) : [busy ? t`${busy} 在跑` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
     row.title = [label, shortPath(where), created && age(created)].filter(Boolean).join('\n');
+    row.classList.toggle('unread', Boolean(news));
     row.classList.toggle('busy', Boolean(busy));
     row.classList.toggle('away', !panel);
     row.classList.toggle('active', Boolean(panel) && panel === dock.activePanel);
@@ -337,7 +345,9 @@ function renderSide() {
     $('#files-btn').title = `${t`看文件夹里有什么`} ${chordLabel(keyFor('files'))}`;
     $('#side-btn').title = `${prefs.rail ? t`展开侧栏` : t`收起侧栏`} ${chordLabel(keyFor('side'))}`;
     const active = dock.activePanel?.view.content;
-    document.title = active ? `${active.label} — WebTerm` : 'WebTerm';
+    const unread = sessions.filter(newsOf).length;
+    document.title = [unread && `(${unread})`, active ? `${active.label} — WebTerm` : 'WebTerm'].filter(Boolean).join(' ');
+    renderBar(unread);
     followFiles();
   });
 }
@@ -349,10 +359,11 @@ function refreshSessions({ quiet = false } = {}) {
     sessions = list;
     adoptNames();
     for (const { name, title } of sessions) panelsByName.get(name)?.setTitle(title);
+    checkNews();
   }, (error) => { if (!quiet) toastError(error); }).finally(() => { refreshing = null; renderSide(); });
   return refreshing;
 }
-setInterval(() => { if (!document.hidden) refreshSessions({ quiet: true }); }, 4000); // 别的设备开的、改的，还有后台在跑什么
+setInterval(() => { if (!document.hidden || prefs.notify) refreshSessions({ quiet: true }); }, 4000); // 别的设备开的、改的，还有后台在跑什么
 
 // tmux 给会话的编号。tmux 重启后编号会从头来，所以带上创建时间
 const keyOf = ({ own, id, created }) => `${own ? 'own' : 'tmux'} ${id} ${created}`;
@@ -405,7 +416,7 @@ function showRowMenu(address, x, y) {
   menu.replaceChildren(...[
     item('open', panel ? t`切到它` : own ? t`打开` : t`接上（attach）`, () => openSession(address, undefined, session)),
     session && panel && item('detach', own ? t`关掉标签，留在后台` : t`断开（detach），它继续跑`, () => panel.api.close()),
-    session && item('rename', t`改名`, () => (prefs.rail && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))),
+    session && item('rename', t`改名`, () => (document.body.classList.contains('rail') && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))),
     session && !own && item('copy', t`复制 attach 命令`, () => copyText(session.attach)),
     item('kill', own ? t`结束` : t`删除这个 tmux 会话`, () => closeSession(address), 'danger'),
   ].filter(Boolean));
@@ -486,16 +497,16 @@ function renameActive() {
   const active = dock.activePanel;
   if (!active) return;
   const tab = active.view.tab.element.querySelector('span');
-  renameInline(prefs.rail ? tab : rows.get(active.view.content.name)?.querySelector('.name') ?? tab, active.view.content.name);
+  renameInline(document.body.classList.contains('rail') ? tab : rows.get(active.view.content.name)?.querySelector('.name') ?? tab, active.view.content.name);
 }
 
 function setRail(rail) {
   prefs.rail = rail;
   savePrefs();
-  document.body.classList.toggle('rail', rail);
+  document.body.classList.toggle('rail', rail && !narrow.matches);
   renderSide();
 }
-document.body.classList.toggle('rail', prefs.rail);
+document.body.classList.toggle('rail', prefs.rail && !narrow.matches);
 
 // 拖侧栏的边调宽窄
 $('#side-edge').onpointerdown = (event) => {
@@ -532,6 +543,7 @@ const ACTIONS = {
   grid: () => arrange(ARRANGE.grid),
   tabs: () => arrange(ARRANGE.tabs),
   side: () => setRail(!prefs.rail),
+  find: () => finder.open(),
   files: () => { setFiles(!prefs.files); if (prefs.files) tree.querySelector('.here, [role=treeitem]')?.focus(); else focusActive(); },
   raw: () => dock.activePanel?.view.content.toggleRaw?.(),
   clear: () => { const view = dock.activePanel?.view.content; if (view?.mode === 'idle') view.run('clear'); },
@@ -549,9 +561,9 @@ $('#new').prepend(icon('plus'));
 $('#arrange-btn').prepend(icon('panels'));
 $('#settings-btn').prepend(icon('gear'));
 $('#side-btn').append(icon('side'));
-$('#new').onclick = () => createSession();
-$('#side-btn').onclick = () => { setRail(!prefs.rail); focusActive(); };
-$('#settings-btn').onclick = () => openSettings();
+$('#new').onclick = () => { setDrawer(false); createSession(); };
+$('#side-btn').onclick = () => { if (narrow.matches) setDrawer(false); else setRail(!prefs.rail); focusActive(); };
+$('#settings-btn').onclick = () => { setDrawer(false); openSettings(); };
 $('#arrange-btn').onclick = () => {
   $('#arrange').hidden = !$('#arrange').hidden;
   renderArrange();
@@ -570,5 +582,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) nudg
 // 中文字形是用到才下载的，到货以后让 xterm 把之前用备用字体画的重画一遍
 document.fonts.addEventListener('loadingdone', () => terms.forEach((term) => { term.clearTextureAtlas(); term.refresh(0, term.rows - 1); }));
 
-setFiles(prefs.files);
+setFiles(prefs.files && !narrow.matches);
 loadFont().then(loadLayout);

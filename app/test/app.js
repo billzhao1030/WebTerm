@@ -160,7 +160,14 @@ async function main() {
       await app.shot('terminals');
     });
     await step('网页拿不到多余的权限', async () => {
-      assert.deepEqual(await app.js('[typeof connection, typeof require, typeof process, Object.keys(webtermApp).sort().join()]'), ['undefined', 'undefined', 'undefined', 'changeServer,fonts,platform']);
+      assert.deepEqual(await app.js('[typeof connection, typeof require, typeof process, Object.keys(webtermApp).sort().join()]'), ['undefined', 'undefined', 'undefined', 'changeServer,fonts,notify,platform']);
+    });
+    await step('弹通知不会卡住 App', async () => {
+      await app.js("void webtermApp.notify('WebTerm', 'test'); true");
+      for (const end = Date.now() + 6000; Date.now() < end; await sleep(200)) { // 通知服务不回话的机器上，等它的时候也要能用
+        const alive = await Promise.race([app.js('webtermApp.fonts().then(Array.isArray)'), sleep(1500)]);
+        assert.equal(alive, true, 'App 没有反应');
+      }
     });
     await step('网页去不了别的网站', async () => {
       await app.js("location.href = 'ftp://example.invalid/'; true");

@@ -7,6 +7,9 @@ async function setPrefs(change) {
   savePrefs();
   paintPage();
   dock.updateOptions({ theme: dockTheme() });
+  renderSide();
+  showHidden();
+  renderFiles();
   await loadFont();
   views().forEach((view) => view.restyle());
 }
@@ -123,7 +126,8 @@ function itemsPage(items) {
   const rows = Object.entries(items).filter(([, { when }]) => !when || when(prefs)).map(([key, item]) =>
     el('div', { className: 'item' }, el('label', { textContent: item.label }), el('div', {}, control(key, item),
       ...(item.hint ? [el('p', { className: 'hint', textContent: item.hint })] : []),
-      ...(key === 'latin' || key === 'cjk' ? [fontNote(key)] : []))));
+      ...(key === 'latin' || key === 'cjk' ? [fontNote(key)] : []),
+      ...(key === 'notify' && prefs.notify ? [notifyNote()] : []))));
   const preview = el('pre', { className: 'preview', textContent: t`~/项目 $ python train.py --epochs 10\n正在加载模型，已完成 83%（耗时 1.2 秒）\n0O 1lI {} [] => != 永和九年，岁在癸丑` });
   const reset = el('button', { className: 'reset', textContent: t`这一页恢复默认`, onclick: () => {
     setPrefs(Object.fromEntries(Object.keys(items).filter((key) => key !== 'lang').map((key) => [key, DEFAULTS[key]])));

@@ -400,7 +400,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_string_is_translated(self):
         static = Path(server.__file__).parent / "static"
         used, bare = set(), []
-        for name in ("prefs", "term", "cards", "files", "app", "settings"):
+        for name in sorted(p.stem for p in static.glob("*.js") if p.stem != "i18n"):
             for number, line in enumerate((static / f"{name}.js").read_text().splitlines(), 1):
                 code = re.sub(r"(^|\s)(//|/\*)\s.*", "", line)
                 used |= {re.sub(r"\$\{[^}]*\}", "{}", text) for text in re.findall(r"\bt`([^`]*)`", code)}
@@ -416,6 +416,124 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         for language, wanted in (("zh-CN,zh;q=0.9", "没有权限看"), ("en", "No permission"), ("", "No permission")):
             async with self.http.post("/api/dirs", json={"paths": ["/root"]}, headers={"Accept-Language": language}) as r:
                 self.assertIn(wanted, json.dumps(await r.json(), ensure_ascii=False))
+
+    async def upload(self, folder, name, data):
+        async with self.http.post("/api/upload", params={"dir": str(folder), "name": name}, data=data) as r:
+            return r.status, (await r.json())["path"] if r.status == 201 else await r.text()
+
+    async def test_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            big = os.urandom(20_000_000)  # 比别的接口允许的请求体大
+            self.assertEqual(await self.upload(tmp, "大 文件.bin", big), (201, str(tmp / "大 文件.bin")))
+            self.assertEqual((tmp / "大 文件.bin").read_bytes(), big)
+            self.assertEqual((await self.upload(tmp, "大 文件.bin", b"new"))[1], str(tmp / "大 文件 (1).bin"))  # 从不覆盖
+            self.assertEqual((tmp / "大 文件.bin").read_bytes(), big)
+            (tmp / "link").symlink_to(tmp / "elsewhere")
+            self.assertEqual((await self.upload(tmp, "link", b"x"))[1], str(tmp / "link (1)"))
+            self.assertFalse((tmp / "elsewhere").exists())
+            self.assertEqual((await self.upload(tmp, "empty", b""))[0], 201)
+            for folder, name in ((tmp, "../x"), (tmp, ".."), (tmp, ""), (tmp, "a/b"), ("relative", "x"), (tmp, "a\0b")):
+                self.assertEqual((await self.upload(folder, name, b"x"))[0], 400, name)
+            self.assertEqual(await self.upload("/proc", "x", b"x"), (409, await self.why_not("/proc")))
+            self.assertEqual((await self.upload(tmp / "nope", "x", b"x"))[0], 409)
+            before = sorted(tmp.iterdir())
+            # 传到一半断了
+            r, w = await asyncio.open_connection("127.0.0.1", self.port)
+            w.write(f"POST /api/upload?dir={quote(str(tmp))}&name=half HTTP/1.1\r\nHost: {self.host}\r\nOrigin: http://{self.host}\r\nContent-Length: 1000\r\n\r\nabc".encode())
+            await w.drain()
+            self.assertTrue(await eventually(self.exists(tmp / "half")))
+            w.close()
+            self.assertTrue(await eventually(self.exists(tmp / "half", False)))
+            self.assertEqual(sorted(tmp.iterdir()), before)
+            async with aiohttp.ClientSession(f"http://{self.host}", headers={"Origin": "http://evil.example"}) as http:
+                async with http.post("/api/upload", params={"dir": str(tmp), "name": "evil"}, data=b"x") as r:
+                    self.assertEqual(r.status, 403)
+
+    async def why_not(self, folder):
+        try:
+            open(f"{folder}/x", "xb")
+        except OSError as e:
+            return {PermissionError: "没有权限看", FileNotFoundError: "已经不在了"}.get(type(e)) or f"打不开：{e.strerror}"
+
+    @staticmethod
+    def exists(path, wanted=True):
+        async def check():
+            return path.exists() == wanted
+        return check
+
+    async def test_search(self):
+        async def find(address, text, step="new", turn=False):
+            async with self.http.post("/api/search", json={"session": address, "text": text, "step": step, "turn": turn}) as r:
+                return (await r.json())["count"] if r.status == 200 else r.status
+        name = await self.create()
+        term = await self.attach(name)
+        await term.type("seq 1 300; echo 'Foo.bar; 汉字 -x'\r")
+        await term.expect("300")
+        await asyncio.sleep(0.3)
+        at = lambda: tmux("display-message", "-p", "-t", f"={name}:", "#{pane_in_mode} #{scroll_position} #{copy_cursor_line}").stdout.strip()
+        self.assertEqual(await find(name, "299"), 1)
+        self.assertEqual(at(), "1 0 299")
+        self.assertEqual(await find(name, "15"), 13)  # 15、115、150–159、215（命令那行没有）
+        self.assertTrue(at().endswith(" 215"), at())
+        await find(name, "15", "older")
+        self.assertTrue(at().endswith(" 159"), at())
+        await find(name, "15", "older")
+        self.assertTrue(at().endswith(" 158"), at())
+        for step, turn, line in (("newer", True, 159), ("newer", False, 215), ("older", True, 159), ("older", False, 158)):
+            await find(name, "15", step, turn)
+            self.assertTrue(at().endswith(f" {line}"), f"{step} {line}: {at()}")
+        self.assertGreater(await find(name, "foo.bar;"), 0)  # 小写不分大小写；结尾的分号
+        self.assertGreater(await find(name, "汉字 -x"), 0)
+        self.assertEqual(await find(name, "fooxbar"), 0)  # 点就是点
+        self.assertGreater(await find(name, "-x'"), 0)
+        self.assertEqual(await find(name, "", "stop"), 0)
+        self.assertEqual(await find(name, "", "stop"), 0)
+        self.assertTrue(at().startswith("0"), at())
+        await term.type("echo back-$((1+1))\r")  # 退出以后照常能用
+        await term.expect("back-2")
+        self.assertEqual([await find("nope", "x"), await find(name, "a\nb"), await find(name, "x", "sideways")], [404, 400, 400])
+
+    def test_watch(self):
+        """看守的判断。每 2 秒一格：点是没动，X 是画面变了，_ 是回到提示符，k 是你按了键。"""
+        def story(frames, program="claude"):
+            watch, told, screen, touched = server.Watch(), [], 0, 0
+            for i, frame in enumerate(frames):
+                now = 1000 + 2 * i
+                screen += frame in "Xk"
+                touched = now if frame == "k" else touched
+                if news := watch.look(now, None if frame == "_" else (7, program), screen, touched):
+                    told.append((i, news["kind"], news["program"], news["seconds"]))
+            return told
+        self.assertEqual(story(".XXXXXXXX....."), [(11, "waiting", "claude", 14)])
+        self.assertEqual(story(".XXXXXXXX.....XXXXXXXX....."), [(11, "waiting", "claude", 14), (24, "waiting", "claude", 14)])
+        self.assertEqual(story(".XX.XX..XXXX....")[0][1], "waiting")  # 中间停一下不算停
+        self.assertEqual(story(".XXX......"), [])  # 太短
+        self.assertEqual(story(".kkkkkkkkkk......"), [])  # 是你在打字
+        self.assertEqual(story(".kkkXXXXXXX....."), [(13, "waiting", "claude", 14)])
+        self.assertEqual(story(".XXXXXXXX.....", "train.py"), [])  # 训练安静一会儿不是在等你
+        self.assertEqual(story("_......._", "train.py"), [(8, "done", "train.py", 14)])
+        self.assertEqual(story("_..._", "ls"), [])
+        self.assertEqual(story("_.......k_", "vim"), [])  # 自己退出的
+
+    async def test_news(self):
+        """真的跑一个 11 秒的命令：没人按键，跑完了要说；有人来按了键，就收回。"""
+        name = await self.create()
+        tmux("send-keys", "-t", f"={name}:", "python3 -c 'import time; time.sleep(11)'", "Enter")
+
+        async def told():
+            return (await self.sessions())[name]["news"]
+        self.assertIsNone(await told())
+        self.assertTrue(await eventually(told, 18))
+        news = await told()
+        self.assertEqual((news["kind"], news["program"]), ("done", "python3"))
+        term = await self.attach(name)
+        await asyncio.sleep(1.1)
+        await term.type("x")
+
+        async def quiet():
+            return await told() is None
+        self.assertTrue(await eventually(quiet, 6))
 
     async def test_attach_command(self):
         tmux("new-session", "-d", "-s", "it's 我", sock=OUTSIDE_SOCKET)

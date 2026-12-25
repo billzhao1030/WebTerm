@@ -3,7 +3,8 @@
 // WebTerm 的桌面外壳：记住服务器地址，开一个窗口把网页装进去。终端都跑在服务器上，这里没有。
 // 页面来自网络，所以它只拿得到 preload.js 里那几个函数，出不了沙箱，也去不了别的网站。
 
-const { app, BrowserWindow, Menu, ipcMain, session, shell } = require('electron');
+const { execFile } = require('node:child_process');
+const { app, BrowserWindow, Menu, Notification, ipcMain, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -115,6 +116,25 @@ ipcMain.handle('connect:trust', (event) => {
 ipcMain.on('servers', () => showConnect());
 ipcMain.handle('fonts', () => isMac ? terminalFonts() : []);
 
+// 网页要是 http 的，自己弹不了通知，所以由 App 来弹。点了才有回音
+const notes = new Set(); // 留着引用，不然被回收以后点了没反应
+// Linux 上弹通知会一直等通知服务回话，服务不回话整个 App 就冻住。所以先让别的进程去问一声
+const notifierAnswers = () => new Promise((resolve) => {
+  if (process.platform !== 'linux') return resolve(true);
+  const to = 'org.freedesktop.Notifications';
+  execFile('gdbus', ['call', '--session', '--timeout', '3', '-d', to, '-o', '/org/freedesktop/Notifications', '-m', `${to}.GetServerInformation`],
+    { timeout: 4000, killSignal: 'SIGKILL' }, (error) => resolve(!error));
+});
+ipcMain.handle('notify', async (_event, title, body) => await notifierAnswers() && Notification.isSupported() && new Promise((resolve) => {
+  const note = new Notification({ title: String(title).slice(0, 200), body: String(body).slice(0, 500) });
+  notes.add(note);
+  const finish = (clicked) => { notes.delete(note); resolve(clicked); };
+  note.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); finish(true); });
+  note.on('close', () => finish(false));
+  note.on('failed', () => finish(false));
+  note.show();
+}));
+
 // ---------- 启动 ----------
 
 function buildMenu() {
@@ -132,6 +152,7 @@ function buildMenu() {
 
 app.on('second-instance', () => { if (win.isMinimized()) win.restore(); win.focus(); });
 app.on('window-all-closed', () => app.quit());
+app.setAppUserModelId('io.github.billzhao1030.webterm'); // Windows 靠它认出通知是谁弹的
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_page, permission, done) => done(['clipboard-sanitized-write', 'fullscreen'].includes(permission)));
   buildMenu();

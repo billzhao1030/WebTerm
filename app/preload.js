@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('webtermApp', {
   platform: process.platform,
   fonts: () => ipcRenderer.invoke('fonts'),
+  notify: (title, body) => ipcRenderer.invoke('notify', title, body),
   changeServer: () => ipcRenderer.send('servers'),
 });
 

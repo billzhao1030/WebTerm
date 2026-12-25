@@ -40,9 +40,9 @@ function shellQuote(path) {
 }
 
 // 在当前目录里面的写相对路径，短一些
-function pathFor(path) {
-  if (path === place.cwd) return '.';
-  const short = inside(path, place.cwd) ? path.slice(place.cwd === '/' ? 1 : place.cwd.length + 1) : path;
+function pathFor(path, cwd = place.cwd) {
+  if (path === cwd) return '.';
+  const short = inside(path, cwd) ? path.slice(cwd === '/' ? 1 : cwd.length + 1) : path;
   return shellQuote(short.startsWith('-') ? `./${short}` : short);
 }
 
@@ -92,9 +92,9 @@ function* visible(path = place.root, level = 1) {
   if (!listing?.items) return;
   // 你所在的那一支总要看得见，哪怕它是隐藏的，或者这里东西太多没列到它
   const way = path !== place.cwd && inside(place.cwd, path) ? place.cwd.slice(join(path, '').length).split('/')[0] : null;
-  const found = listing.items.filter(({ name }) => prefs.hidden || name === way || !name.startsWith('.'));
+  const found = listing.items.filter(({ name }) => prefs.dotfiles || name === way || !name.startsWith('.'));
   if (way && !found.some(({ name }) => name === way)) found.push({ name: way, dir: true, link: false, items: null });
-  const items = found.sort((a, b) => b.dir - a.dir || byName(a.name, b.name));
+  const items = found.sort((a, b) => b.dir - a.dir || a.name.startsWith('.') - b.name.startsWith('.') || byName(a.name, b.name));
   for (const item of items) {
     const at = join(path, item.name);
     const open = item.dir && isOpen(at);
@@ -135,7 +135,7 @@ async function loadFiles() {
 function renderFiles() {
   const list = place ? [...visible()] : [];
   const problem = !place ? t`打开一个终端，这里就显示它所在的文件夹。` : listings.get(place.root)?.error ?? (listings.has(place.root) && !list.length ? t`这个文件夹是空的` : '');
-  const next = JSON.stringify([place?.root, place?.cwd, list, problem, peeking, prefs.hidden, canEnter()]);
+  const next = JSON.stringify([place?.root, place?.cwd, list, problem, peeking, prefs.dotfiles, canEnter()]);
   if (next !== shown) {
     shown = next;
     const focused = tree.contains(document.activeElement) ? document.activeElement.closest('.node')?.dataset.path : null;
@@ -178,9 +178,10 @@ function createNode({ note, name, path, level, dir, link, open, items, size, err
   node.setAttribute('aria-level', level);
   if (dir) node.setAttribute('aria-expanded', open);
   node.classList.toggle('dir', dir);
+  node.classList.toggle('dot', name.startsWith('.'));
   node.classList.toggle('here', path === place.cwd);
   node.classList.toggle('peeking', path === peeking);
-  const count = items && items[0] + (prefs.hidden ? items[1] : 0);
+  const count = items && items[0] + (prefs.dotfiles ? items[1] : 0);
   const about = error ?? (dir ? (items ? (count >= 1000 ? '999+' : count ? t`${count} 项` : t`空`) : '') : readable(size));
   const act = (label, title, run) => el('button', { textContent: label, title, tabIndex: -1, onclick: (event) => { event.stopPropagation(); run(); } });
   node.title = [path, link && t`这是一个链接`].filter(Boolean).join('\n');
@@ -201,11 +202,11 @@ function toggle(path) {
 }
 
 // 依赖和缓存这类文件夹一展开就是几千个，要看就自己点
-const BULKY = new Set(['node_modules', '__pycache__', '.git', '.venv', 'venv', 'site-packages', '.cache']);
+const BULKY = new Set(['node_modules', '__pycache__', 'venv', 'site-packages']); // 点开头的也不自动展开
 
 function expandMore() {
   if (!place) return;
-  const closed = [...visible()].filter(({ dir, open, link, name, items }) => dir && !open && !link && !BULKY.has(name) && items && items[0] + items[1]);
+  const closed = [...visible()].filter(({ dir, open, link, name, items }) => dir && !open && !link && !name.startsWith('.') && !BULKY.has(name) && items && items[0] + items[1]);
   const small = closed.filter(({ items }) => items[0] + items[1] <= 200).slice(0, 200);
   if (!small.length) return toast(closed.length ? t`剩下的文件夹里东西太多，点名字单独展开` : t`已经全部展开了`);
   small.forEach(({ path }) => place.open.add(path));
@@ -226,9 +227,8 @@ function enter(path) {
   focusActive();
 }
 
-function insert(path) {
-  const view = activeView();
-  const text = pathFor(path);
+function insert(paths, view = activeView()) {
+  const text = [paths].flat().map((path) => pathFor(path, cwdOf(view))).join(' ');
   if (view.mode === 'idle') view.composer.insert(text);
   else view.term.paste(`${text} `); // 正在跑的程序，比如 Claude Code，像粘贴一样给它
   focusActive();
@@ -247,7 +247,7 @@ async function openFile(path) {
   }
   if (peeking !== path) return; // 等的时候又点了别的
   const name = path.split('/').at(-1);
-  const about = file.kind === 'error' ? '' : [readable(file.size), file.mtime && new Date(file.mtime * 1000).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
+  const about = file.kind === 'error' ? '' : [readable(file.size), file.mtime && new Date(file.mtime * 1000).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
   const body = el('div', { className: 'body', tabIndex: -1 });
   if (file.kind === 'text') {
     const lines = file.text.replace(/\n$/, '').split('\n');
@@ -315,19 +315,19 @@ files.addEventListener('keydown', (event) => {
 });
 
 const tool = (name, title, onclick) => el('button', { title, onclick }, icon(name));
-const hiddenButton = tool('eye', t`显示点开头的隐藏文件`, () => {
-  prefs.hidden = !prefs.hidden;
-  savePrefs();
-  hiddenButton.setAttribute('aria-pressed', prefs.hidden);
-  renderFiles();
-});
-hiddenButton.setAttribute('aria-pressed', prefs.hidden);
+const hiddenButton = tool('eye', '', () => setPrefs({ dotfiles: !prefs.dotfiles }));
+function showHidden() {
+  hiddenButton.title = prefs.dotfiles ? t`不显示点开头的隐藏文件` : t`显示点开头的隐藏文件`;
+  hiddenButton.replaceChildren(icon(prefs.dotfiles ? 'eye' : 'eyeOff'));
+  hiddenButton.setAttribute('aria-pressed', prefs.dotfiles);
+}
 files.append(
-  el('header', {}, el('b', { textContent: t`文件` }),
+  el('header', {}, el('b', { textContent: t`文件` }), tool('upload', t`上传文件到终端所在的文件夹`, () => pickFiles()),
     tool('target', t`回到终端现在的文件夹`, () => { if (place) { place.root = place.cwd; loadFiles(); } }),
     tool('unfold', t`全部再展开一层`, expandMore), tool('fold', t`全部收起`, collapseAll), hiddenButton,
     tool('close', t`关掉这一栏`, () => { setFiles(false); focusActive(); })),
   crumbs, tree);
+showHidden();
 
 // 拖左边的边调宽窄
 $('#files-edge').onpointerdown = (event) => {
@@ -341,4 +341,4 @@ $('#files-edge').onpointerdown = (event) => {
 };
 
 $('#files-btn').prepend(icon('folder'));
-$('#files-btn').onclick = () => { setFiles(!prefs.files); focusActive(); };
+$('#files-btn').onclick = () => { setDrawer(false); setFiles(!prefs.files); focusActive(); };

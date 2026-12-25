@@ -28,6 +28,11 @@ const ICONS = {
   next: 'M6.5 4.5L10 8l-3.5 3.5',
   down: 'M4.5 6.5L8 10l3.5-3.5',
   none: '',
+  up: 'M4.5 9.5L8 6l3.5 3.5',
+  find: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.4 10.4l3.1 3.1',
+  menu: 'M2.5 4.5h11M2.5 8h11M2.5 11.5h11',
+  upload: 'M8 10V2.5M5 5.5l3-3 3 3M2.5 10v3.5h11V10',
+  eyeOff: 'M1.8 8S4 4 8 4s6.2 4 6.2 4-2.2 4-6.2 4-6.2-4-6.2-4zM3 13L13 3',
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   target: 'M8 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3',
   unfold: 'M4.5 3.5L8 7l3.5-3.5M4.5 8.5L8 12l3.5-3.5',
@@ -141,7 +146,7 @@ const INPUT_CHUNK = 64 * 1024; // 一帧太大的话，慢网络上传期间心�
 const CONNECT_TIMEOUT = 10000;
 
 // 正在改名或者开着对话框时，别把焦点抢回终端
-const typingElsewhere = () => Boolean(document.querySelector('dialog[open], input.rename'));
+const typingElsewhere = () => Boolean(document.querySelector('dialog[open], input.rename, .find input:focus'));
 
 // 原样显示一个终端：画面全由 xterm 画。用户自己 tmux 里的会话用它；CardView 在它上面加卡片。
 class TermView {
@@ -175,7 +180,7 @@ class TermView {
     term.unicode.activeVersion = '11';
     term.parser.registerOscHandler(52, onOsc52);
     term.attachCustomKeyEventHandler((event) => this.onKey(event));
-    term.onData((text) => this.send(text));
+    term.onData((text) => this.send(withCtrl(text)));
     term.onResize(() => this.syncSize());
     term.open(this.screen);
     try {
@@ -379,6 +384,7 @@ class TermView {
 
   dispose() {
     this.disposed = true;
+    if (finder.view === this) finder.close();
     clearTimeout(this.timer);
     clearTimeout(this.fitTimer);
     clearTimeout(this.startTimer);

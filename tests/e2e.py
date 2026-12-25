@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "english": (23,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -706,7 +706,7 @@ class Run:
         self.p.key("e", ALT)
         self.p.wait("!document.querySelector('#files').hidden", "Alt+E 打开文件栏")
         self.p.wait(f"!!{self.node(h / 'proj/data')}", "显示终端所在的文件夹")
-        assert self.names() == ["data", "node_modules", "src", "图 标.png", "page.html"] or sorted(self.names()[:3]) == ["data", "node_modules", "src"], self.names()
+        assert sorted(self.names()[:3]) == ["data", "node_modules", "src"], self.names()
         assert "3 项" in self.p.js(f"{self.node(h / 'proj/data')}.innerText")
         self.click_node(h / "proj/data")
         self.p.wait(f"!!{self.node(h / 'proj/data/第10章.txt')}", "点一下展开")
@@ -719,9 +719,10 @@ class Run:
         assert not self.p.js(f"!!{self.node(h / 'proj/node_modules/x')}"), "node_modules 不跟着展开"
         self.p.click("#files [title='全部再展开一层']")
         self.p.wait(f"!!{self.node(h / 'proj/src/deep/er')}", "再展开一层")
-        self.p.click("#files [title='显示点开头的隐藏文件']")
-        self.p.wait(f"!!{self.node(h / 'proj/.env')}", "显示隐藏文件")
-        self.p.click("#files [title='显示点开头的隐藏文件']")
+        self.p.wait(f"!!{self.node(h / 'proj/.env')}", "隐藏文件平时就显示")
+        assert self.names()[-1] == ".env", f"排在最后：{self.names()}"
+        self.p.click("#files [title='不显示点开头的隐藏文件']")
+        self.p.wait(f"!{self.node(h / 'proj/.env')}", "点眼睛就不显示")
         self.shot("files")
 
     def t21_file_tree_and_terminal(self):
@@ -876,6 +877,174 @@ class Run:
             self.shot(f"en-side-{width}")
         pick("zh")
         assert self.p.js("document.querySelector('#new').innerText").startswith("新建终端")
+
+    def find(self, text):
+        self.p.js("finder.input.value=''")
+        self.p.click(".find input")
+        self.p.text(text)
+
+    def t24_find(self):
+        self.ready(self.a)
+        self.cmd(self.a, "seq 1 9 | sed s/^/Apple/", None)
+        self.type(self.a, "seq 200")
+        self.p.wait(f"{last(self.a)}.dataset.state==='ok'", "长输出")
+        self.p.key("f", CTRL | SHIFT)
+        self.p.wait("!!document.activeElement.closest('.find')", "打开搜索")
+        count = lambda text: self.p.wait(f"document.querySelector('.find .count').textContent==={json.dumps(text)}", f"数目 {text}")
+        now = "[...CSS.highlights.get('found-now')].map(r=>r.toString()+'@'+r.startContainer.parentElement.closest('.line,.command').textContent).join()"
+        self.find("apple")
+        count("10 / 10")
+        assert self.p.js(now) == "Apple@Apple9", self.p.js(now)
+        self.p.key("Enter")
+        count("9 / 10")
+        assert self.p.js(now) == "Apple@Apple8"
+        self.p.key("Enter", SHIFT)
+        count("10 / 10")
+        self.shot("find-cards")
+        self.find("17")  # 有些在折叠起来的部分里：17、117、170–179
+        count("12 / 12")
+        self.p.key("Enter", SHIFT)
+        count("1 / 12")
+        assert self.p.js(now) == "17@17" and self.p.js("(r=>r.top>0&&r.bottom<innerHeight)([...CSS.highlights.get('found-now')][0].getBoundingClientRect())"), "转一圈回到第一处，而且看得见"
+        self.find("没有这个")
+        count("没找到")
+        self.p.key("Escape")
+        self.p.wait(f"document.activeElement==={view(self.a)}.composer.input&&!CSS.highlights.get('found').size", "Esc 关掉，回到输入框")
+        # 用户自己的 tmux：交给 tmux 找
+        tmux("new-session", "-d", "-s", "mine", "bash --norc", sock=OUT)
+        self.p.wait("!!" + side("tmux:mine"), "侧栏出现")
+        self.p.click('#sessions [data-session="tmux:mine"]')
+        self.p.wait(state_is("tmux:mine", "open"), "接上")
+        self.p.click(term("tmux:mine"))
+        self.p.text("seq 300")
+        self.p.key("Enter")
+        self.p.wait(shows("tmux:mine", "300"), "输出")
+        self.p.key("f", CTRL | SHIFT)
+        self.find("123")
+        count("1 处")
+        self.p.wait(shows("tmux:mine", "123"), "翻到那一处")
+        self.shot("find-tmux")
+        self.p.key("Escape")
+        self.p.wait(shows("tmux:mine", "300"), "关掉就回到最底下")
+        self.p.text("echo ok-$((1+1))")
+        self.p.key("Enter")
+        self.p.wait(shows("tmux:mine", "ok-2"), "接着能打字")
+
+    def t25_upload(self):
+        (self.home / "up/里 面").mkdir(parents=True)
+        self.p.js(f"openSession({json.dumps(self.a)},undefined,{{}});true")
+        self.ready(self.a)
+        self.cmd(self.a, "cd ~/up", "")
+        def drop(sel, *names, kinds=("dragover", "drop")):
+            self.p.js(f"""(()=>{{const d=new DataTransfer(),t=document.querySelector({json.dumps(sel)});
+              for(const n of {json.dumps(names)})d.items.add(new File(['内容 '+n],n));
+              for(const k of {json.dumps(kinds)})t.dispatchEvent(new DragEvent(k,{{dataTransfer:d,bubbles:true,cancelable:true}}));return true}})()""")
+        drop(term(self.a), "x", kinds=("dragover",))
+        self.p.wait(f"document.querySelector({json.dumps(term(self.a))}).dataset.drop.includes('up')", "说清楚会传到哪")
+        self.shot("drop")
+        drop(term(self.a), "甲 乙.txt", "b.txt")
+        self.until(lambda: (self.home / "up/b.txt").exists() and (self.home / "up/甲 乙.txt").exists(), "两个都传到了")
+        assert (self.home / "up/甲 乙.txt").read_text() == "内容 甲 乙.txt"
+        self.p.wait(f"{view(self.a)}.composer.input.value.trim()==={json.dumps(chr(39) + '甲 乙.txt' + chr(39) + ' b.txt')}", "路径填进输入框")
+        assert not self.p.js("!!document.querySelector('[data-drop]')")
+        self.p.js("setFiles(true);true")
+        folder = self.home / "up/里 面"
+        self.p.wait(f"!!{self.node(folder)}", "文件栏")
+        drop(f'#files .node[data-path="{folder}"]', "c.txt")
+        self.until(lambda: (folder / "c.txt").exists(), "拖到文件夹上就传进去")
+        drop("#files .tree", "b.txt")
+        self.until(lambda: (self.home / "up/b (1).txt").exists(), "重名不覆盖")
+        self.p.wait(f"!!{self.node(self.home / 'up/b (1).txt')}", "文件栏里马上看得到")
+
+    def t26_news(self):
+        """跑完了、停下来等你了：侧栏标出来；不在看的时候弹通知。"""
+        self.p.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
+          window.notes=[]; window.Notification=class{static permission='granted'; constructor(title,o){notes.push(title+'|'+o.body);this.title=title;window.lastNote=this} close(){}};
+          window.away=false; const real=document.hasFocus.bind(document); document.hasFocus=()=>!window.away&&real();""")
+        time.sleep(0.7)  # 等布局存好
+        self.p.cdp("Page.navigate", url=f"http://127.0.0.1:{self.port}/")  # 127.0.0.1 算安全的网址，才有通知
+        self.p.wait("document.readyState==='complete'&&!!window.webterm", "页面加载")
+        self.ready(self.a)
+        fake = self.home / "claude"  # 画面一直动 18 秒，然后停下来等
+        fake.write_text("import time\nfor i in range(36):\n    print(f'\\rworking {i}', end='', flush=True); time.sleep(.5)\ntime.sleep(60)\n")
+        tmux("new-session", "-d", "-s", "聊天", f"python3 {fake}", sock=OUT)
+        self.type(self.a, "sleep 11")
+        b = self.new()
+        self.p.wait(f"{side(self.a)}?.classList.contains('unread')", "跑完了，侧栏标出来", timeout=25)
+        assert "跑完了 · 1" in self.p.js(f"{side(self.a)}.innerText"), self.p.js(f"{side(self.a)}.innerText")
+        assert "跑完了" in self.p.js("document.querySelector('#toast').innerText"), "正开着网页就用提示条"
+        assert self.p.js("document.title").startswith("(1) ") and self.p.js("notes") == []
+        self.shot("news")
+        self.p.js("away=true")
+        self.p.wait(f"{side('tmux:聊天')}?.classList.contains('unread')&&notes.length===1", "停下来等你，人不在就弹通知", timeout=25)
+        assert self.p.js("notes") == ["聊天|claude 停下来了，在等你"], self.p.js("notes")
+        self.p.js("away=false")
+        self.p.click(f'#sessions [data-session="{self.a}"]')
+        self.p.wait(f"!{side(self.a)}.classList.contains('unread')", "看过就不标了")
+        self.p.js("lastNote.onclick()")
+        self.p.wait(state_is("tmux:聊天", "open"), "点通知就打开它")
+        self.p.wait("!document.querySelector('.row.unread')&&!document.title.startsWith('(')", "都看过了")
+        assert b
+
+    def t27_phone(self):
+        b = self.new()
+        self.p.js("ACTIONS.columns();true")
+        time.sleep(0.8)
+        saved = lambda: json.dumps(json.loads((self.tmp / "state/layout.json").read_text())["grid"])
+        before = saved()
+        self.p.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)  # 模拟成 2 倍屏，Chrome 会把 WebGL 画大一倍，真的 2 倍屏没有这个问题
+        self.p.cdp("Emulation.setTouchEmulationEnabled", enabled=True)
+        self.open()
+        self.ready(b)
+        shown = "[...document.querySelectorAll('.term')].filter(t=>t.offsetWidth>0&&t.checkVisibility({visibilityProperty:true})).map(t=>[t.dataset.session,t.offsetWidth])"
+        self.p.wait(f"{shown}.length===1&&{shown}[0]?.[1]>=388", "只看一个，占满宽度")
+        self.type(self.a if self.p.js(shown)[0][0] == self.a else b, "echo phone-$((1+1))")
+        self.p.wait("document.body.innerText.includes('phone-2')", "能用")
+        self.shot("phone")
+        assert self.p.js("document.documentElement.scrollWidth") <= 390
+        self.p.click("#bar button")
+        self.p.wait("document.querySelector('#side').getBoundingClientRect().x===0", "抽屉打开")
+        self.shot("phone-drawer")
+        self.p.click(f'#sessions [data-session="{self.a}"]')
+        self.p.wait(f"{shown}[0]?.[0]==={json.dumps(self.a)}&&{shown}.length===1&&document.querySelector('#side').getBoundingClientRect().right<=0", "换一个，抽屉收起")
+        # 键盘上没有的键
+        key = lambda label: self.p.js(f"[...document.querySelectorAll('#keys button')].find(b=>b.textContent==={json.dumps(label)}).click()")
+        self.cmd(self.a, "echo history", "history")
+        key("↑")
+        self.p.wait(f"{view(self.a)}.composer.input.value==='echo history'", "↑ 翻历史")
+        self.p.js(f"{view(self.a)}.composer.set('');true")
+        self.type(self.a, "cat -v")
+        self.p.wait(mode_is(self.a, "stream"), "程序在跑")
+        self.p.js("activeView().focus();true")
+        key("Esc")
+        key("→")
+        self.p.key("Enter")
+        self.p.wait(f"{last(self.a)}.innerText.includes('^[^[[C')", "Esc 和方向键")
+        key("Ctrl")
+        self.p.text("c")
+        self.p.wait(mode_is(self.a, "idle"), "Ctrl 再点 c 就停")
+        # 手指上划
+        self.type(self.a, "less /etc/services")
+        self.p.wait(mode_is(self.a, "full"), "整屏")
+        self.p.wait(f"(v=>v.term.element.getBoundingClientRect().height<=v.screen.offsetHeight)({view(self.a)})", "画面不出框")
+        time.sleep(0.4)
+        self.shot("phone-full")
+        self.p.key("q")
+        self.p.wait(mode_is(self.a, "idle"), "退出")
+        self.p.click("#bar [title='文件']")
+        self.p.wait("document.querySelector('#files').getBoundingClientRect().width===390&&document.querySelectorAll('.tree .node').length>1", "文件栏占满")
+        self.shot("phone-files")
+        self.p.click("#files [title='关掉这一栏']")
+        self.p.js("openSettings('term');true")
+        time.sleep(0.3)
+        self.shot("phone-settings")
+        self.p.js("settingsDialog.close();true")
+        # 手机上看过以后，电脑上还是左右并排
+        self.p.cdp("Emulation.setTouchEmulationEnabled", enabled=False)
+        self.p.cdp("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
+        self.p.wait(f"{shown}.length===2", "变宽就恢复分屏")
+        time.sleep(0.6)
+        assert "maximizedNode" not in saved() and saved().count('"leaf"') == before.count('"leaf"') == 2, saved()
 
     def t16_arrange(self):
         self.ready(self.a)

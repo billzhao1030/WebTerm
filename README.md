@@ -8,7 +8,8 @@ Terminals in your browser, with desktop apps for Mac, Windows and Linux. The she
 
 - Every command is a card. You see at a glance whether it succeeded and how long it took, and you can fold or copy its output.
 - Open many terminals, drag them into splits, and name each one. Another device shows the same layout.
-- A directory tree on the right follows your `cd`, and a click on a file shows its content.
+- A directory tree on the right follows your `cd`, and a click on a file shows its content. Drop files on the page to upload them.
+- It tells you when a long command finishes, or when Claude Code or Codex stops and waits for you.
 - Full-screen programs (vim, htop, Claude Code) work as usual.
 - Fonts, size, weight, colours and shortcuts are all configurable. Chinese text uses a Kai typeface by default.
 - The interface is available in English and Chinese. It follows your browser, and you can switch in Settings → Appearance → Language.
@@ -56,8 +57,9 @@ The app asks for an address the first time. Enter the server's IP, and from then
 - Shortcuts that browsers keep for themselves. On a Mac the defaults are ⌘T for a new terminal, ⌘W to close, ⌘D to split and ⌘1–9 to switch.
 - SF Mono on a Mac, read from the system's own Terminal app, with nothing to install.
 - Self-signed certificates that you trust once. If the certificate ever changes, the app stops and tells you.
+- Desktop notifications, even when the server address is plain http.
 
-There is no package for phones and tablets. Open the page in a browser and add it to the home screen.
+There is no package for phones and tablets. Open the page in a browser and add it to the home screen. On a phone you see one terminal at a time: the sidebar opens from the button at the top left, and a row of keys at the bottom has the ones a phone keyboard lacks (Esc, Tab, Ctrl, arrows).
 
 ## Using the page
 
@@ -66,11 +68,14 @@ There is no package for phones and tablets. Open the page in a browser and add i
 - **While a command runs**, your keys go straight to it (passwords, y/n, Ctrl+C) and its output streams into the card.
 - **Full-screen programs** (Claude Code, nano, less, htop, ssh) switch to a classic terminal view and return to cards when they exit. If the guess is wrong, switch by hand with Raw view at the bottom right.
 - **Sidebar**: lists every terminal. A green dot means a program is running, and a faded entry is running in the background without a tab; click it to open it. tmux sessions you started yourself appear at the bottom. You can attach to them, and closing the tab does not end them. The sidebar can shrink to a narrow strip, and you can drag its edge to resize it.
-- **Files**: open the directory tree with Files at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images, read-only). Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for two buttons: Enter runs `cd` in the terminal, and Insert puts the path in the input box, or hands it to the running program, such as Claude Code.
+- **Files**: open the directory tree with Files at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images, read-only). Names that start with a dot are listed last; the eye at the top right hides them. Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for two buttons: Enter runs `cd` in the terminal, and Insert puts the path in the input box, or hands it to the running program, such as Claude Code.
 - **Rename**: double-click a name in the sidebar or on a tab, or press F2. This renames the tmux session itself without disturbing what runs in it, and the page also follows a `tmux rename-session` from the command line. tmux cannot use `.`, `:`, `$` or a backslash, so they become underscores, and names must be unique. Terminals you have not named show their directory; clear a name to go back to that.
 - **tmux sessions**: right-click a name in the sidebar, or click ⋯, to attach, detach, rename or delete a session, or to copy its attach command for use in another terminal. Deleting asks first.
 - **Closing ends the terminal.** You have a few seconds to click Undo. If a program is still running, you are asked whether to end it or leave it in the background.
 - **Splits**: drag a tab, or a terminal from the sidebar, to the left, right, top or bottom edge of another terminal. Drop it in the middle to group them as tabs, or hold **Shift** while dragging to make a floating window. Drag the dividers to resize. The Arrange menu arranges everything side by side, stacked, in a grid or as one group. The two small icons at the top right of each group open a new terminal to the right or below.
+- **Search**: click the magnifier at the top right of a terminal, or press Ctrl+Shift+F (⌘F in the Mac app). It starts from the newest match; Enter goes to older ones and Shift+Enter to newer ones. In cards it covers folded output too. In your own tmux sessions it uses tmux's own search through the scrollback. Programs that take over the whole screen, such as Claude Code, keep their own history, so only what is on the screen can be found.
+- **Upload**: drop files on a terminal to put them in its current directory, with the path filled in for you, or drop them on a folder in the Files panel. The upload button in that panel does the same without dragging. Existing files are never overwritten: a second `a.txt` becomes `a (1).txt`. Pack folders into one file first.
+- **Notices**: when a command that took over 10 seconds ends, or Claude Code or Codex stops and waits for you, its name in the sidebar gets an orange dot and the page title shows a count. If you are not looking at the page you also get a desktop notification, once you allow it in Settings → Terminal. Browsers only permit that on https or localhost addresses. Pressing a key in that terminal clears the notice on every device.
 - The layout is stored on the server, so another device shows the same thing. Only the page you are using saves it.
 
 ## Settings
@@ -79,7 +84,7 @@ Click Settings at the bottom left. Changes apply at once, and each device keeps 
 
 - **Appearance**: language (English, Chinese, or Match browser), theme (six choices, including one that follows the system), accent colour, density and corner radius.
 - **Fonts**: separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
-- **Terminal**: where new terminals start, when output folds, how long you can undo a close, and the cursor.
+- **Terminal**: where new terminals start, when output folds, how long you can undo a close, notices, hidden files and the cursor.
 - **Shortcuts**: click one and press the new keys. If they were already in use, the other action loses them.
 - **App**: download the desktop app or, inside the app, switch to another computer.
 
@@ -149,8 +154,8 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 ## Tests
 
 ```bash
-python3 tests/test_server.py    # server, about 10 seconds
-python3 tests/e2e.py            # the page in headless Chrome, six groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/test_server.py    # server, about 20 seconds
+python3 tests/e2e.py            # the page in headless Chrome, nine groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 
@@ -175,7 +180,7 @@ Changes to the page need no new app release, because the app loads the page from
 ## Not verified yet
 
 - Real Chinese input methods. Only simulated input-method events were tested.
-- Safari, Firefox and phones.
+- Safari, Firefox and real phones. The phone layout was only tested in Chrome at phone size.
 - The Mac and Windows apps have only been tested automatically on GitHub's machines, not by a person.
 
 ## Citation
@@ -187,7 +192,7 @@ If WebTerm helps your work, you can cite it as below, or copy the citation from 
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.0.0},
+  version = {1.1.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```

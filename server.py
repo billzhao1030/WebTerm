@@ -226,9 +226,14 @@ def clean_name(text):
     return re.sub(r"^[\s=@%+\-!{~^]+", "", text)[:NAME_MAX].strip()  # 这些开头的，在 -t 后面有别的意思
 
 
+def argument(text):
+    """当参数交给 tmux：结尾的分号会被当成命令分隔。"""
+    return re.sub(r";$", r"\\;", text)
+
+
 def literal(name):
-    """当参数交给 tmux：# 会被当成格式展开（#(…) 还会执行），结尾的分号会被当成命令分隔。"""
-    return re.sub(r";$", r"\\;", name.replace("#", "##"))
+    """会话名还会被当成格式展开，#(…) 甚至会执行。"""
+    return argument(name.replace("#", "##"))
 
 
 class Tmux:
@@ -292,9 +297,128 @@ class Tmux:
                 if await self.find(name):
                     raise
 
+    async def search(self, session, text, step, turn):
+        """在 tmux 自己的历史里找，画面停在找到的地方，返回一共有几处。step：new 从最新的往上找，older / newer 接着找，stop 退出。
+        turn：和上一步方向相反。这时 tmux 第一下会停在原来那处，要多走一下。"""
+        pane = f"{session['id']}:"
+        in_mode = await self.run("display-message", "-p", "-t", pane, "#{pane_in_mode}") == "1\n"
+        keys = ("send-keys", "-t", pane, "-X")
+        if step in ("new", "stop") and in_mode:
+            await self.run(*keys, "cancel")
+        if step == "stop":
+            return 0
+        # 和 tmux 一样：全是小写就不分大小写
+        screen = await self.run("capture-pane", "-p", "-J", "-S", "-", "-t", pane)
+        count = (screen.lower() if text == text.lower() else screen).count(text)
+        if count and (step == "new" or not in_mode):
+            await self.run("copy-mode", "-t", pane, ";", *keys, "search-backward-text", argument(text))
+        elif count:
+            go = (*keys, "search-again" if step == "older" else "search-reverse")
+            await self.run(*go, *((";", *go) if turn else ()))
+        return count
+
     def attach_argv(self, session_id):
         # -E：不然每次从网页接入，会话里的 DISPLAY、SSH_AUTH_SOCK 都会被本服务的环境冲掉
         return [*self.argv, "attach-session", "-E", "-t", session_id]
+
+
+# ---------- 看守：跑完了，或者停下来等你了 ----------
+
+WATCH_EVERY = 2
+LONG = 10  # 秒。跑了这么久的才值得说一声
+QUIET = 6  # 画面这么久没动，算停下来了
+SHELLS = {"bash", "sh", "zsh", "fish", "dash"}
+RUNNERS = re.compile(r"(python|node|bun|deno|ruby|perl|bash|sh|zsh|uv|npx|sudo|env|time|nohup)[\d.]*")
+AGENTS = {"claude", "codex", "gemini", "opencode", "aider"}  # 整屏聊天的程序，做完了不会退出，要看画面动不动
+
+
+def foreground(shell_pid):
+    """这个窗格里正在前台跑的程序：(进程号, 名字)；停在提示符上就 None。bash train.sh 的名字是 train.sh。"""
+    try:
+        group = int(Path(f"/proc/{shell_pid}/stat").read_text().rpartition(")")[2].split()[5])
+        argv = [a for a in Path(f"/proc/{group}/cmdline").read_bytes().decode(errors="replace").split("\0") if a]
+    except (OSError, ValueError, IndexError):
+        return None
+    if not argv:
+        return None
+    names = [os.path.basename(a) for a in argv if not a.startswith("-")]
+    if group == shell_pid and (not names or names[0] in SHELLS):
+        return None
+    code = "-c" in argv or "-e" in argv  # python3 -c '…'，后面跟的是代码不是名字
+    name = next((n for n in names if not (code or RUNNERS.fullmatch(n))), names[0] if names else argv[0].lstrip("-"))
+    return group, re.sub(r"\.(js|mjs|cjs)$", "", name)[:40]
+
+
+class Watch:
+    """盯一个窗格。每次 look 给它现在的样子，有值得说的就返回一条消息。"""
+
+    def __init__(self):
+        self.program = self.screen = self.moving = None
+        self.started = self.moved = 0
+
+    def look(self, now, program, screen, touched):
+        """touched：你最后一次在这个会话里按键的时间。你正用着，就不用说。"""
+        news = None
+        if program != self.program:
+            if self.program and program is None and now - self.started >= LONG and now - touched >= QUIET:
+                news = self.news(now, "done", now - self.started)
+            self.program, self.started, self.screen, self.moving = program, now, screen, None
+            return news
+        if screen != self.screen:
+            self.screen, self.moved = screen, now
+            self.moving = self.moving or now
+        elif self.moving and now - self.moved >= QUIET:
+            busy = self.moved - max(self.moving, touched)  # 你打字时画面也在动，不算
+            if program[1] in AGENTS and busy >= LONG:
+                news = self.news(now, "waiting", busy)
+            self.moving = None
+        return news
+
+    def news(self, now, kind, seconds):
+        return {"kind": kind, "program": self.program[1], "seconds": round(seconds), "at": int(now)}
+
+
+class Watcher:
+    """一直看着一份 tmux。news：会话编号 → 最近一条还没人理的消息。"""
+
+    def __init__(self, tmux):
+        self.tmux, self.watches, self.news = tmux, {}, {}
+
+    async def look(self, now):
+        try:
+            panes = [line.split() for line in (await self.tmux.run("list-panes", "-a", "-F", "#{session_id} #{pane_id} #{pane_pid}")).splitlines()]
+            clients = [line.split() for line in (await self.tmux.run("list-clients", "-F", "#{session_id} #{client_activity}")).splitlines()]
+        except TmuxError:
+            return
+        touched = {}
+        for session, at in (c for c in clients if len(c) == 2):
+            touched[session] = max(touched.get(session, 0), int(at))
+        programs = {pane: foreground(int(pid)) for _, pane, pid in panes}
+        screens = await self.screens([pane for pane, program in programs.items() if program and program[1] in AGENTS])
+        self.watches = {pane: self.watches.get(pane) or Watch() for pane in programs}
+        self.news = {s: n for s, n in self.news.items() if s in {p[0] for p in panes} and n["at"] > touched.get(s, 0)}
+        for session, pane, _ in panes:
+            if news := self.watches[pane].look(now, programs[pane], screens.get(pane), touched.get(session, 0)):
+                self.news[session] = news
+
+    async def screens(self, panes):
+        if not panes:
+            return {}
+        mark = secrets.token_hex(8)
+        try:
+            out = await self.tmux.run(*itertools.chain.from_iterable(
+                ("display-message", "-p", "-t", pane, f"{mark}{pane}", ";", "capture-pane", "-p", "-t", pane, ";") for pane in panes))
+        except TmuxError:  # 刚好关了一个，下一轮再看
+            return {}
+        return {part.partition("\n")[0]: hash(part) for part in out.split(mark)[1:]}
+
+    async def run(self):
+        while True:
+            try:
+                await self.look(time.time())
+            except Exception as e:  # 看守出了错也不能停，更不能连累终端
+                print(f"看守出错：{e!r}", file=sys.stderr, flush=True)
+            await asyncio.sleep(WATCH_EVERY)
 
 
 class Engine:
@@ -304,12 +428,22 @@ class Engine:
         self.own = Tmux(own_socket, "-f", str(ROOT / "engine.conf"))
         self.outside = Tmux(outside_socket)
         self.logs = logs
+        self.watchers = [Watcher(self.own), Watcher(self.outside)]
+
+    async def watch(self, _app):
+        tasks = [asyncio.create_task(w.run()) for w in self.watchers]
+        yield
+        for task in tasks:
+            task.cancel()
 
     def locate(self, address):
         return (self.outside, address[len(OUTSIDE):]) if address.startswith(OUTSIDE) else (self.own, address)
 
     async def sessions(self):
         own, outside = await asyncio.gather(self.own.sessions(), self.outside.sessions())
+        for sessions, watcher in zip((own, outside), self.watchers):
+            for s in sessions:
+                s["news"] = watcher.news.get(s["id"])
         attach = ["tmux", "attach", "-t"] if self.outside.socket == "default" else ["tmux", "-L", self.outside.socket, "attach", "-t"]
         return [{**s, "own": True} for s in own] + [
             {**s, "name": OUTSIDE + s["name"], "own": False, "attach": shlex.join([*attach, s["name"]])} for s in outside]
@@ -604,12 +738,12 @@ def count_items(path):
 def list_dir(path, deadline):
     try:
         with os.scandir(path) as found:
-            entries = [(not entry.is_dir(), entry.name.lower(), entry) for entry in found]
+            entries = [(not entry.is_dir(), entry.name.startswith("."), entry.name.lower(), entry) for entry in found]
     except (OSError, ValueError) as e:  # ValueError：路径里有 NUL
         return {"error": why(e)}
-    entries.sort(key=lambda item: item[:2])
+    entries.sort(key=lambda item: item[:3])
     items = []
-    for is_file, _, entry in entries[:LIST_MAX]:
+    for is_file, _, _, entry in entries[:LIST_MAX]:
         item = {"name": entry.name, "dir": not is_file, "link": entry.is_symlink()}
         if not is_file:
             item["items"] = count_items(entry.path) if time.monotonic() < deadline else None
@@ -655,6 +789,15 @@ def read_file(path):
         cut = len(data) > TEXT_MAX
         text = decode(data[:TEXT_MAX], cut)
         return {**about, "kind": "other"} if text is None else {**about, "kind": "text", "text": text, "cut": cut}
+
+
+def new_file(folder, name):
+    """在 folder 里建一个新文件，返回 (打开的文件, 路径)。重名就加 (1)、(2)，从不覆盖。"""
+    stem, ext = os.path.splitext(name)
+    for n in itertools.count():
+        path = os.path.join(folder, f"{stem} ({n}){ext}" if n else name)
+        with contextlib.suppress(FileExistsError):
+            return open(path, "xb"), path
 
 
 # ---------- 接口 ----------
@@ -845,6 +988,37 @@ async def show_file(request):
         raise web.HTTPNotFound(text=why(e))
 
 
+async def upload(request):
+    """文件内容就是请求体，边收边写。传到一半断了，写了一半的删掉。"""
+    folder, name = request.query.get("dir", ""), request.query.get("name", "")
+    if not os.path.isabs(folder) or name in ("", ".", "..") or "/" in name or "\0" in folder + name:
+        raise web.HTTPBadRequest(text=say("文件名或文件夹不对", "Bad file name or folder"))
+    try:
+        file, path = await asyncio.to_thread(new_file, folder, name)
+        try:
+            with file:
+                async for chunk in request.content.iter_chunked(1 << 20):
+                    await asyncio.to_thread(file.write, chunk)
+        except BaseException:
+            os.unlink(path)
+            raise
+    except OSError as e:
+        raise web.HTTPConflict(text=why(e))
+    return web.json_response({"path": path}, status=201)
+
+
+async def search(request):
+    text = await body_of(request, "text", lambda v: isinstance(v, str) and len(v) <= 200 and v.isprintable())
+    step = await body_of(request, "step", lambda v: v in ("new", "older", "newer", "stop"))
+    address = await body_of(request, "session", lambda v: isinstance(v, str))
+    tmux, name = request.app[ENGINE].locate(address)
+    turn = await body_of(request, "turn", lambda v: isinstance(v, bool))
+    session = await tmux.find(name)
+    if session is None:
+        raise web.HTTPNotFound(text=say("这个终端不在了", "This terminal is gone"))
+    return web.json_response({"count": await tmux.search(session, text, step, turn) if text or step == "stop" else 0})
+
+
 async def get_layout(request):
     try:
         layout = json.loads((request.app[STATE_DIR] / "layout.json").read_bytes())
@@ -885,6 +1059,7 @@ def make_app(own_socket, outside_socket, state_dir):
     app[ENGINE] = Engine(own_socket, outside_socket, state_dir / "log")
     app[STATE_DIR] = state_dir
     app[SOCKETS] = weakref.WeakSet()
+    app.cleanup_ctx.append(app[ENGINE].watch)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(close_terminals)
     app.router.add_get("/", index)
@@ -897,6 +1072,8 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_get("/api/complete", get_completions)
     app.router.add_post("/api/dirs", show_dirs)
     app.router.add_post("/api/file", show_file)
+    app.router.add_post("/api/upload", upload)
+    app.router.add_post("/api/search", search)
     app.router.add_get("/api/layout", get_layout)
     app.router.add_put("/api/layout", put_layout)
     app.router.add_get("/ws", terminal)

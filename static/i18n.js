@@ -60,6 +60,24 @@ const EN = {
   '复制 attach 命令': 'Copy attach command', '结束': 'End', '删除这个 tmux 会话': 'Delete tmux session', '删除': 'Delete',
   'tmux 的名字里有些字不能用，改成了「{}」': 'tmux cannot use some of those characters, so the name is now “{}”',
 
+  // 提醒
+  '跑完了提醒我': 'Tell me when done', '命令跑了 10 秒以上才结束，或者 Claude Code、Codex 停下来等你的时候。你正看着的不提醒。': 'When a command that took over 10 seconds ends, or when Claude Code or Codex stops and waits for you. Not for the terminal you are looking at.',
+  '{} 跑完了，用了 {}': '{} finished in {}', '{} 停下来了，在等你': '{} is waiting for you', '{}：{}': '{}: {}', '跑完了 · {}': 'Finished · {}', '在等你': 'Waiting for you', '去看看': 'Show', '允许桌面通知': 'Allow desktop notifications',
+  '现在这个网址是 http，浏览器不给弹桌面通知，只在侧栏和标题上标出来。用 https 网址或者桌面 App 就能弹。': 'This address is http, so the browser does not allow desktop notifications. You still see marks in the sidebar and title. Use the https address or the desktop app to get them.',
+  '桌面通知被浏览器关掉了，要在网址左边的图标里打开。': 'The browser is blocking notifications. Allow them from the icon next to the address.', '这个 App 版本旧了，装一次新版就能弹桌面通知。': 'This version of the app is too old for desktop notifications. Install the new one to get them.',
+  '桌面通知已经打开。': 'Desktop notifications are on.',
+
+  // 搜索
+  '搜索输出': 'Search output', '{} 处': (n) => `${n} ${n === 1 ? 'match' : 'matches'}`, '没找到': 'No matches', '往上找 Enter': 'Older (Enter)', '往下找 Shift+Enter': 'Newer (Shift+Enter)',
+
+  // 上传
+  '松手就传到 {}': 'Drop to upload to {}', '文件夹不能直接传，先打包成一个文件再拖': 'Folders cannot be uploaded. Pack them into one file first', '传到一半断了': 'The upload was cut off',
+  '上一批还没传完，稍等': 'The previous upload is still running', '正在传 {} · {}%': 'Uploading {} · {}%', '已取消': 'Cancelled',
+  '{} 个文件传到了 {}': '{} files uploaded to {}', '{} 传到了 {}': '{} uploaded to {}', '上传文件到终端所在的文件夹': 'Upload files to the terminal’s folder',
+
+  // 手机
+  '终端列表': 'Terminals',
+
   // 排列
   '先多开几个终端，再来排列': 'Open more terminals first, then arrange them',
   '也可以直接拖：把标签，或者左边列表里的终端，拖到另一个终端的左、右、上、下边缘再松手，就停在那一边；拖到中间就合成一组。中间的分隔线能拖着调大小。':
@@ -97,7 +115,8 @@ const EN = {
   '剩下的文件夹里东西太多，点名字单独展开': 'The remaining folders are very large. Click one to expand it', '已经全部展开了': 'Everything is expanded',
   '终端里有程序在跑，等它结束再进': 'A program is running in the terminal. Wait for it to finish',
   '（空文件）': '(empty file)', '这个文件不是文字或图片，这里看不了。': 'This file is neither text nor an image, so it cannot be shown here.', '文件太大，只显示了前 512 KB。': 'Large file, showing the first 512 KB only.',
-  '复制路径': 'Copy path', '关闭 Esc': 'Close (Esc)', '显示点开头的隐藏文件': 'Show hidden files', '回到终端现在的文件夹': 'Back to the terminal’s folder',
+  '复制路径': 'Copy path', '关闭 Esc': 'Close (Esc)', '显示点开头的隐藏文件': 'Show hidden files', '不显示点开头的隐藏文件': 'Hide hidden files', '显示隐藏文件': 'Show hidden files',
+  '文件栏里名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。': 'Names that start with a dot, such as .config, in the file panel. The eye at its top right does the same.', '回到终端现在的文件夹': 'Back to the terminal’s folder',
   '全部再展开一层': 'Expand one more level', '全部收起': 'Collapse all', '关掉这一栏': 'Close this panel',
 };
 

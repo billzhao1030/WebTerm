@@ -69,6 +69,8 @@ const CJK = {
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
+const narrow = matchMedia('(max-width: 700px)'); // 手机，见 phone.js；宽度和 style.css 里的一致
+
 const desktop = window.webtermApp; // 在桌面 App 里才有，见 app/preload.js
 
 // 写法：修饰键按 Ctrl Alt Shift Meta 的顺序，再加物理按键（event.code）。Digit# 代表 1–9
@@ -86,6 +88,7 @@ const KEYS = {
   grid: { label: t`铺成网格`, key: 'Alt+KeyG' },
   tabs: { label: t`合成一组标签`, key: '' },
   side: { label: t`收起或展开侧栏`, key: 'Alt+KeyS' },
+  find: { label: t`搜索输出`, key: 'Ctrl+Shift+KeyF' },
   files: { label: t`打开或关掉文件栏`, key: 'Alt+KeyE' },
   raw: { label: t`卡片和原样显示切换`, key: '' },
   clear: { label: t`清屏`, key: '' },
@@ -97,7 +100,7 @@ const KEYS = {
 // 浏览器占着 ⌘T、⌘W 这些键，App 里没人占，就用 Mac 终端本来的习惯
 if (desktop?.platform === 'darwin') {
   const mac = { new: 'Meta+KeyT', right: 'Meta+KeyD', below: 'Shift+Meta+KeyD', close: 'Meta+KeyW', go: 'Meta+Digit#', next: 'Shift+Meta+BracketRight', previous: 'Shift+Meta+BracketLeft',
-    clear: 'Meta+KeyK', files: 'Meta+KeyE', bigger: 'Meta+Equal', smaller: 'Meta+Minus', settings: 'Meta+Comma' };
+    clear: 'Meta+KeyK', find: 'Meta+KeyF', files: 'Meta+KeyE', bigger: 'Meta+Equal', smaller: 'Meta+Minus', settings: 'Meta+Comma' };
   for (const [action, key] of Object.entries(mac)) KEYS[action].key = key;
 }
 
@@ -143,6 +146,8 @@ const SETTINGS = {
     start: { label: t`新终端开在`, type: 'choice', value: 'here', options: { here: t`当前终端的目录`, home: t`主目录` } },
     fold: { label: t`输出超过多少行折叠`, type: 'choice', value: '40', options: { 20: '20', 40: '40', 100: '100', 0: t`不折叠` } },
     undo: { label: t`关闭后几秒内可撤销`, type: 'choice', value: '5', options: { 0: t`立刻结束`, 5: t`5 秒`, 15: t`15 秒`, 30: t`30 秒` } },
+    notify: { label: t`跑完了提醒我`, type: 'toggle', value: true, hint: t`命令跑了 10 秒以上才结束，或者 Claude Code、Codex 停下来等你的时候。你正看着的不提醒。` },
+    dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`文件栏里名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
     cursor: { label: t`光标`, type: 'choice', value: 'block', options: { block: t`方块`, bar: t`竖线`, underline: t`下划线` }, hint: t`用在 Claude Code 这种占满屏幕的程序里，程序自己也可能改它` },
     blink: { label: t`光标闪烁`, type: 'toggle', value: false },
   } },
@@ -158,7 +163,7 @@ function valid(key, value) {
   return typeof value === typeof normal;
 }
 
-const prefs = { ...DEFAULTS, rail: false, side: 232, files: false, filesWidth: 300, hidden: false, keys: {} }; // keys 只记改过的
+const prefs = { ...DEFAULTS, rail: false, side: 232, files: false, filesWidth: 300, keys: {} }; // keys 只记改过的
 try {
   let saved = JSON.parse(localStorage.getItem('prefs'));
   if (!saved) { // 旧版「外观」菜单存的
@@ -166,7 +171,7 @@ try {
     saved = { theme: old.theme, size: old.size, weight: { bold: '700', normal: '400' }[old.weight], ...{ mac: { cjk: 'hei' }, maple: { cjk: 'maple', latin: 'maple' } }[old.font] };
   }
   for (const key of Object.keys(ITEMS)) if (saved[key] !== undefined && valid(key, saved[key])) prefs[key] = saved[key];
-  for (const key of ['rail', 'files', 'hidden']) prefs[key] = Boolean(saved[key]);
+  for (const key of ['rail', 'files']) prefs[key] = Boolean(saved[key]);
   if (saved.side >= 180 && saved.side <= 420) prefs.side = saved.side;
   if (saved.filesWidth >= 220 && saved.filesWidth <= 640) prefs.filesWidth = saved.filesWidth;
   for (const [action, chord] of Object.entries(saved.keys ?? {})) if (Object.hasOwn(KEYS, action) && typeof chord === 'string') prefs.keys[action] = chord;

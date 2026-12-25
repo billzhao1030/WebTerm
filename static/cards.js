@@ -433,6 +433,7 @@ class CardView extends TermView {
     const hadFocus = this.element.contains(document.activeElement) || document.activeElement === document.body;
     this.mode = this.element.dataset.mode = mode;
     this.composer.setMode(mode, this.card);
+    if (finder.view === this) finder.search('new'); // 找的地方换了
     if (hadFocus && this.panel?.isActive) this.focusNow(); // 不等下一帧，不然这一下敲的字会丢
     if (this.live && this.sticky) this.scrollToEnd();
     if (this.panel) renderSide();
