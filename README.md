@@ -198,7 +198,7 @@ If WebTerm helps your work, you can cite it as below, or copy the citation from 
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.1.0},
+  version = {1.2.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```
