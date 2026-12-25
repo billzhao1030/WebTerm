@@ -288,7 +288,7 @@ def literal(name):
 
 class Tmux:
     FIELDS = ("session_id", "session_created", "session_attached", "session_windows", "@webterm_log", "@webterm_title",
-              "session_name", "pane_current_command", "pane_current_path")
+              "window_visible_layout", "session_name", "pane_current_command", "pane_current_path")
     FORMAT = "\t".join("#{%s}" % f for f in FIELDS)
     NO_SERVER = re.compile(r"no server running|No such file or directory|server exited|lost server")
 
@@ -336,8 +336,8 @@ class Tmux:
         rows = (line.split("\t", len(self.FIELDS) - 1) for line in out.splitlines())
         return [
             {"id": i, "name": name, "created": int(created), "attached": int(attached), "windows": int(windows),
-             "log": log, "title": title, "command": command, "cwd": cwd}
-            for i, created, attached, windows, log, title, name, command, cwd in rows
+             "log": log, "title": title, "layout": layout, "command": command, "cwd": cwd}
+            for i, created, attached, windows, log, title, layout, name, command, cwd in rows
         ]
 
     async def find(self, name):

@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -1526,6 +1526,83 @@ class Run:
         self.shot("notes-narrow")
         self.p.click(".notes .back")
         self.p.wait(f"{shown}==='.side'", "回到列表")
+
+    def t42_pane_borders(self):
+        """自己 tmux 里的分格：不用正好按在线上，也能拖。"""
+        tmux("new-session", "-d", "-s", "split", "-x", "150", "-y", "40", "bash --norc", sock=OUT)
+        tmux("set", "-g", "mouse", "on", sock=OUT)
+        tmux("split-window", "-h", "-t", "split", "bash --norc", sock=OUT)
+        name = "tmux:split"
+        self.p.wait(f"!!{side(name)}", "侧栏里有", 8)
+        self.p.js(f"openSession('{name}');true")
+        self.p.wait(state_is(name, "open"), "接上")
+        info = lambda f: tmux("list-panes", "-t", "split", "-F", f"#{{{f}}}", sock=OUT).split()
+        def until(ok, why):
+            end = time.time() + 5
+            while not ok():
+                assert time.time() < end, f"{why}：{info('pane_width')} {info('pane_height')}"
+                time.sleep(0.05)
+        until(lambda: sum(map(int, info("pane_width"))) + 1 == self.p.js(f"{view(name)}.term.cols"), "大小跟上")
+        self.p.js("refreshSessions().then(()=>true)")
+        def spot(column, row):  # 那一格的左上角，和一格多大
+            return self.p.js(f"(({{term,screen}})=>{{const r=screen.querySelector('.xterm-screen').getBoundingClientRect();const w=r.width/term.cols,h=r.height/term.rows;return [r.x+{column}*w,r.y+{row}*h,w,h]}})({view(name)})")
+        grip = f"{view(name)}.element.dataset.grip"
+        def drag(x0, y0, x1, y1):
+            self.p.mouse("mouseMoved", x0, y0)
+            self.p.mouse("mousePressed", x0, y0, button="left", buttons=1, clickCount=1)
+            for i in range(1, 9):
+                self.p.mouse("mouseMoved", x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8, button="left", buttons=1)
+                time.sleep(0.02)
+            self.p.mouse("mouseReleased", x1, y1, button="left", clickCount=1)
+        def hover(x, y, want, why):
+            end = time.time() + 5
+            while True:
+                self.p.mouse("mouseMoved", x, y + 30)
+                self.p.mouse("mouseMoved", x, y)
+                if self.p.js(f"{grip}??null") == want:
+                    return
+                assert time.time() < end, why
+                time.sleep(0.1)
+        # 线右边 5 个像素，已经在旁边那一格里了
+        left = int(info("pane_width")[0])
+        x, y, w, h = spot(left, 10)
+        hover(x + w + 5, y, "x", "右边一点也算")
+        self.shot("panes")
+        assert self.p.js(f"getComputedStyle({view(name)}.element.querySelector('.xterm-screen')).cursor") == "col-resize"
+        hover(x - 5, y, "x", "左边一点也算")
+        hover(x + w + 25, y, None, "离远了不算")
+        drag(x + w + 5, y, x + w + 5 - 20 * w, y)
+        until(lambda: int(info("pane_width")[0]) == left - 20, "往左 20 列")
+        x, y, w, h = spot(left - 20, 10)
+        hover(x - 5, y, "x", "挪过以后，在新的地方")
+        drag(x - 5, y, x - 5 + 33 * w, y + 90)  # 手歪了也没关系
+        until(lambda: int(info("pane_width")[0]) == left + 13, "往右 33 列")
+        # 只按一下不动
+        x, y, w, h = spot(left + 13, 10)
+        hover(x + w + 4, y, "x", "还能抓")
+        drag(x + w + 4, y, x + w + 4, y)
+        time.sleep(0.3)
+        assert int(info("pane_width")[0]) == left + 13, "没动却挪了"
+        # 上下分格，状态栏放在上面
+        tmux("set", "-g", "status-position", "top", sock=OUT)
+        tmux("split-window", "-v", "-t", "split", "bash --norc", sock=OUT)
+        wide, tall = int(info("pane_width")[0]), info("pane_height")
+        x, y, w, h = spot(wide + 20, int(tall[1]) + 1)
+        hover(x, y - 2, "y", "上下的线")
+        drag(x, y - 2, x, y - 2 - 6 * h)
+        until(lambda: int(info("pane_height")[1]) == int(tall[1]) - 6, "往上 6 行")
+        x, y, w, h = spot(wide, 4)
+        hover(x - 5, y, "x", "状态栏在上面，左右的也还对")
+        # 放大了一格就没有线了；格子里照样能拖着选字
+        tmux("resize-pane", "-Z", "-t", "split", sock=OUT)
+        self.p.js("refreshSessions().then(()=>true)")
+        hover(x - 5, y, None, "放大以后没有线")
+        tmux("resize-pane", "-Z", "-t", "split", sock=OUT)
+        self.p.js("refreshSessions().then(()=>true)")
+        hover(x - 5, y, "x", "还原以后又有")
+        x, y, w, h = spot(3, 5)
+        drag(x, y, x + 10 * w, y)
+        assert int(info("pane_width")[0]) == wide
 
     def t32_more_settings(self):
         name = self.p.js("dock.activePanel.view.content.name")

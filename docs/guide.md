@@ -105,6 +105,8 @@ Double-click a name in the sidebar or on a tab, or press F2. This renames the tm
 
 Right-click a name in the sidebar, or click ⋯, to attach, detach, rename or delete a session, or to copy its attach command for use in another terminal. Deleting asks first.
 
+In a window split into panes, move the mouse near a border. The line lights up, and you can drag it without hitting that exact character. This needs tmux's mouse mode (`set -g mouse on`). To select text right next to a border, hold Shift, or Option on a Mac.
+
 #### Closing a terminal
 
 Closing a tab ends its terminal. You have a few seconds to click Undo. If a program is still running, you are asked whether to end it or leave it in the background.

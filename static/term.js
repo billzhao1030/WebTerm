@@ -212,6 +212,7 @@ class TermView {
       webgl.onContextLoss(() => webgl.dispose()); // 之后 xterm 自动退回 DOM 渲染
       term.loadAddon(webgl);
     } catch { /* 没有 WebGL，用 DOM 渲染 */ }
+    if (this.name.startsWith('tmux:')) this.grip = new PaneGrip(this);
     terms.set(this.name, term);
     panelsByName.set(this.name, this);
     this.session = params.session;

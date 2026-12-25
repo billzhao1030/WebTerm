@@ -330,3 +330,7 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 @container (max-width: 520px) { .notes .side { width: 100%; border: 0; } .notes .page { display: none; } .notes.reading .side { display: none; } .notes.reading .page { display: flex; } .notes .back { display: flex; } }
 .ask input.rename { display: block; margin: 10px 0 16px; padding: 5px 9px; }
 #row-menu .count { display: flex; justify-content: space-between; gap: 24px; } #row-menu .count small { color: var(--dim); } #row-menu .first { margin-top: 5px; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+
+/* 自己 tmux 里的分格：能抓住的时候把线描出来 */
+.term[data-grip=x] .xterm, .term[data-grip=x] .xterm * { cursor: col-resize !important; } .term[data-grip=y] .xterm, .term[data-grip=y] .xterm * { cursor: row-resize !important; }
+.pane-line { position: absolute; z-index: 4; border-radius: 2px; background: var(--accent); pointer-events: none; }
