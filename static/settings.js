@@ -21,9 +21,9 @@ systemDark.addEventListener('change', () => { if (prefs.theme === 'auto') setPre
 const settingsDialog = $('#settings');
 let settingsPage = 'look';
 
-const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, app: 'App' };
+const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, app: 'App', help: t`帮助` };
 
-function openSettings(page = settingsPage) {
+function openSettings(page = settingsPage === 'help' ? 'look' : settingsPage) { // 帮助有自己的问号按钮
   settingsPage = page;
   renderSettings();
   if (page === 'snippets') loadSnippets().then(() => { if (settingsPage === 'snippets') renderSettings(); }, toastError);
@@ -40,7 +40,7 @@ function renderSettings() {
     button.setAttribute('aria-current', page === settingsPage);
     return button;
   }));
-  const body = settingsPage === 'keys' ? keysPage() : settingsPage === 'snippets' ? snippetsPage() : settingsPage === 'app' ? appPage() : itemsPage(SETTINGS[settingsPage].items);
+  const body = settingsPage === 'keys' ? keysPage() : settingsPage === 'snippets' ? snippetsPage() : settingsPage === 'app' ? appPage() : settingsPage === 'help' ? helpPage() : itemsPage(SETTINGS[settingsPage].items);
   settingsDialog.replaceChildren(nav, el('section', {}, el('h3', { textContent: PAGES[settingsPage] }), ...body),
     el('button', { className: 'done', textContent: '×', title: t`关闭`, onclick: () => settingsDialog.close() }));
   settingsDialog.querySelector('section').scrollTop = top;
@@ -170,7 +170,7 @@ const sharing = () => el('div', { className: 'item' }, el('label', { textContent
     el('button', { textContent: t`用公用的设置`, onclick: () => takeSettings().catch(toastError) })),
   el('p', { className: 'hint', textContent: t`每台设备各记各的设置。想让几台一样，就在一台上存，在别的上面用。语言和快捷键除外。` })));
 
-const DOWNLOAD = 'https://github.com/billzhao1030/WebTerm/releases/latest';
+const REPO = 'https://github.com/billzhao1030/WebTerm';
 
 function appPage() {
   if (desktop) {
@@ -190,11 +190,37 @@ function appPage() {
     : [t`点浏览器右上角的 ⋮ 菜单`, t`选「投放、保存和分享」`, t`选「将网页安装为应用」；没有这一项就选「创建快捷方式」，勾上「在窗口中打开」`];
   const standalone = matchMedia('(display-mode: standalone)').matches;
   return standalone ? [el('p', { textContent: t`现在就是 App 窗口。` }), sharing()] : [
-    el('p', {}, t`Mac、Windows、Linux 都有安装包：`, el('a', { href: DOWNLOAD, target: '_blank', rel: 'noopener', textContent: t`去下载` })),
+    el('p', {}, t`Mac、Windows、Linux 都有安装包：`, el('a', { href: `${REPO}/releases/latest`, target: '_blank', rel: 'noopener', textContent: t`去下载` })),
     el('p', { textContent: t`不想下载，也可以让浏览器把这个网页装成 App，有自己的图标和窗口：` }),
     el('ol', {}, ...steps.map((text) => el('li', { textContent: text }))),
     el('p', { className: 'hint', textContent: t`下载的那个 App 里，⌘T、⌘W 这类平时被浏览器占着的键也能用。` }),
     sharing(),
+  ];
+}
+
+// ---------- 帮助 ----------
+
+function helpPage() {
+  const row = (title, ...body) => el('div', { className: 'item' }, el('label', { textContent: title }), el('div', {}, ...body));
+  const say = (text) => el('p', { textContent: text });
+  const link = (text, href) => el('a', { href, target: '_blank', rel: 'noopener', textContent: text });
+  const press = (action) => chordLabel(keyFor(action)) || t`没设`;
+  const onlyHere = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+  return [
+    say(t`WebTerm 让你在浏览器或 App 里用一台 Linux 电脑的终端。命令都在那台电脑上跑，断网、关掉网页、合上笔记本都不会停，换一台设备打开还是这些终端。`),
+    row(t`在别的设备上打开`,
+      el('div', { className: 'address' }, el('code', { textContent: location.origin }), el('button', { textContent: t`复制`, onclick: () => copyText(location.origin) })),
+      el('p', { className: 'hint', textContent: onlyHere ? t`这个地址只有这台电脑自己能打开。想在别的设备上用，就在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan，它会列出能用的地址。` : t`浏览器里打开它，或者填进 App。那台设备要能连到这台电脑，比如在同一个网络，或者同一个 Tailscale 里。` })),
+    row(t`运行命令`, say(t`在底下打字，回车运行，Shift+回车换行，Tab 补全，↑ 翻以前的。每条命令一张卡片，鼠标移上去能复制输出、再跑一次。`)),
+    row(t`离开和结束`, say(t`想离开就直接关掉网页，终端还在跑。点标签上的 × 才是结束那个终端，几秒内可以撤销。`)),
+    row(t`多个终端`, say(t`${press('new')} 新建。把标签拖到另一个终端的边上，就并排；拖到中间，合成一组。双击名字改名。`)),
+    row(t`白板`, say(t`${press('notes')} 打开。先在里面写好，再用 ${isMac ? '⌘' : 'Ctrl'}+回车填进终端。自动保存，所有设备共用。`)),
+    row(t`文件`, say(t`${press('files')} 打开。点文件能看、能改，右键能下载、删除。把文件拖到终端上就是上传。`)),
+    row(t`常用命令`, say(t`${press('snippets')} 或者右上角的星星，选一条就填进去。卡片上的星星能把那条命令存下来。`)),
+    row(t`复制粘贴`, say(t`卡片里直接选字复制。占满屏幕的程序里，拖着选好，松手就复制了；程序自己占着鼠标的话，按住 ${isMac ? 'Option' : 'Shift'} 拖着选，再按 ${isMac ? '⌘C' : 'Ctrl+C'}。`)),
+    row(t`提醒和监控`, say(t`长命令跑完、Claude Code 在等你，侧栏上会标一个橙点。点侧栏底下的 CPU、内存数字，打开系统监控。`)),
+    row(t`你自己的 tmux`, say(t`用命令行开的 tmux 会话列在侧栏最下面，点一下就接上，关掉标签不会结束它。分栏的线能用鼠标拖。`)),
+    el('p', { className: 'links' }, link(t`完整的使用手册`, `${REPO}/blob/main/docs/guide${LANG === 'zh' ? '.zh-CN' : ''}.md`), link(t`遇到问题，去 GitHub 上说`, `${REPO}/issues`)),
   ];
 }
 

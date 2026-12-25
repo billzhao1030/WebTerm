@@ -61,6 +61,8 @@ There is no package for phones and tablets. Open the page in a browser and add i
 
 ## Using the page
 
+The question mark beside the WebTerm name opens a one-page help, which also shows the address to open on another device.
+
 ### Commands and cards
 
 #### Input box

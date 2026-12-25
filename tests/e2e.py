@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42, 43), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -835,7 +835,7 @@ class Run:
             self.p.wait(f"document.documentElement.lang.startsWith('{lang}')&&!!document.querySelector('#settings[open]')", f"换成 {lang}，还停在设置里")
         assert self.p.js("document.documentElement.lang") == "zh-CN", "跟随浏览器"
         pick("en")
-        for page in ("look", "font", "term", "files", "news", "keys", "app"):
+        for page in ("look", "font", "term", "files", "news", "keys", "app", "help"):
             self.p.click(f"#settings [data-page={page}]")
             clean("settings-" + page)
         self.p.key("Escape")
@@ -1526,6 +1526,18 @@ class Run:
         self.shot("notes-narrow")
         self.p.click(".notes .back")
         self.p.wait(f"{shown}==='.side'", "回到列表")
+
+    def t43_help(self):
+        self.p.click("#help-btn")
+        self.p.wait("document.querySelector('#settings').open&&document.querySelector('#settings h3').textContent==='帮助'", "问号打开帮助")
+        text = self.p.js("document.querySelector('#settings section').innerText")
+        assert f"http://webterm:{self.port}" in text and "Alt + J" in text and "同一个网络" in text, text
+        assert self.p.js("[...document.querySelectorAll('#settings .links a')].map(a=>a.href).join()").startswith("https://github.com/billzhao1030/WebTerm/blob/main/docs/guide.zh-CN.md,")
+        self.shot("help")
+        self.p.key("Escape")
+        self.p.click("#settings-btn")
+        self.p.wait("document.querySelector('#settings h3').textContent==='外观'", "齿轮还是打开设置")
+        self.p.js("settingsDialog.close();true")
 
     def t42_pane_borders(self):
         """自己 tmux 里的分格：不用正好按在线上，也能拖。"""

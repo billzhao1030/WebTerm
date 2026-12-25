@@ -4,7 +4,7 @@
 // 页面来自网络，所以它只拿得到 preload.js 里那几个函数，出不了沙箱，也去不了别的网站。
 
 const { execFile } = require('node:child_process');
-const { app, BrowserWindow, Menu, Notification, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, Notification, ipcMain, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -28,6 +28,7 @@ function save() {
   fs.renameSync(`${configFile}.tmp`, configFile);
 }
 
+const say = (zh, en) => /^zh\b/i.test(app.getLocale()) ? zh : en;
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
 
 // ---------- 证书 ----------
@@ -87,6 +88,11 @@ function createWindow() {
   };
   page.on('will-navigate', (event) => stay(event, event.url));
   page.on('will-redirect', (event) => stay(event, event.url));
+  // 网页说还有东西没存。浏览器会自己问一句，Electron 不问，窗口就关不掉了
+  page.on('will-prevent-unload', (event) => {
+    const leave = dialog.showMessageBoxSync(win, { type: 'question', message: say('还有东西没存上，要离开吗？', 'Some changes are not saved. Leave anyway?'), buttons: [say('留下', 'Stay'), say('离开', 'Leave')], defaultId: 0, cancelId: 0 });
+    if (leave) event.preventDefault(); // 这里的意思是：别听网页的，照样离开
+  });
   page.on('did-fail-load', (_event, code, reason, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || url === CONNECT) return; // -3：被下一次跳转打断，不算失败
     const host = hostOf(url);
@@ -155,7 +161,6 @@ ipcMain.handle('notify', async (_event, title, body) => await notifierAnswers() 
 function buildMenu() {
   // Windows 和 Linux 上菜单会抢走 Ctrl+R、Ctrl+W、Alt 这些终端要用的键，干脆不要；换服务器在网页的设置里
   if (!isMac) return Menu.setApplicationMenu(null);
-  const say = (zh, en) => /^zh\b/i.test(app.getLocale()) ? zh : en;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'appMenu' },
     { label: say('连接', 'Connection'), submenu: [{ label: say('换一台电脑…', 'Switch Computer…'), click: () => showConnect() }, { label: say('重新载入', 'Reload'), accelerator: 'Cmd+R', click: () => win.webContents.reload() }] },

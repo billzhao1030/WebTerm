@@ -143,6 +143,22 @@ const EN = {
   '恢复': 'Restore', '恢复了': 'Restored', '彻底删除': 'Delete for good', '全部彻底删除…': 'Delete all for good…', '彻底删除「{}」？': 'Delete “{}” for good?', '彻底删除这 {} 条？': 'Delete these {} notes for good?', '删掉以后找不回来。': 'You cannot get it back.',
   '删掉了，30 天内能在「最近删除」里找到': 'Deleted. It stays in Recently deleted for 30 days', '别的设备也改了这条，两份都留着': 'This note was also changed on another device. Both versions are kept', '还没存上：{}': 'Not saved yet: {}',
 
+  // 帮助
+  '帮助': 'Help', '复制': 'Copy', '帮助：这是什么，怎么用': 'Help: what this is and how to use it',
+  'WebTerm 让你在浏览器或 App 里用一台 Linux 电脑的终端。命令都在那台电脑上跑，断网、关掉网页、合上笔记本都不会停，换一台设备打开还是这些终端。': 'WebTerm lets you use the terminals of a Linux computer from a browser or the app. Commands run on that computer. They keep going when the network drops, the page is closed or your laptop sleeps, and you find the same terminals on any device.',
+  '在别的设备上打开': 'Open on another device', '浏览器里打开它，或者填进 App。那台设备要能连到这台电脑，比如在同一个网络，或者同一个 Tailscale 里。': 'Open it in a browser or enter it in the app. The device must be able to reach this computer, for example on the same network or the same Tailscale.',
+  '这个地址只有这台电脑自己能打开。想在别的设备上用，就在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan，它会列出能用的地址。': 'Only this computer can open this address. To use other devices, run ./autostart.sh on --lan on the computer where WebTerm is installed. It lists the addresses that work.',
+  '运行命令': 'Run commands', '在底下打字，回车运行，Shift+回车换行，Tab 补全，↑ 翻以前的。每条命令一张卡片，鼠标移上去能复制输出、再跑一次。': 'Type at the bottom and press Enter. Shift+Enter starts a new line, Tab completes, and ↑ goes through earlier commands. Each command gets a card. Point at it to copy its output or run it again.',
+  '离开和结束': 'Leave or end', '想离开就直接关掉网页，终端还在跑。点标签上的 × 才是结束那个终端，几秒内可以撤销。': 'To leave, just close the page. Terminals keep running. The × on a tab ends that terminal, and you can undo it for a few seconds.',
+  '多个终端': 'Several terminals', '{} 新建。把标签拖到另一个终端的边上，就并排；拖到中间，合成一组。双击名字改名。': '{} opens a new one. Drag a tab to the edge of another terminal to put them side by side, or to the middle to group them. Double-click a name to change it.',
+  '{} 打开。先在里面写好，再用 {}+回车填进终端。自动保存，所有设备共用。': '{} opens them. Write there first, then press {}+Enter to send a line to the terminal. Notes save themselves and are shared by all devices.',
+  '{} 打开。点文件能看、能改，右键能下载、删除。把文件拖到终端上就是上传。': '{} opens the panel. Click a file to view or edit it, or right-click to download or delete it. Drop a file on a terminal to upload it.',
+  '{} 或者右上角的星星，选一条就填进去。卡片上的星星能把那条命令存下来。': 'Press {} or click the star at the top right, then pick one to fill it in. The star on a card saves that command.',
+  '复制粘贴': 'Copy and paste', '卡片里直接选字复制。占满屏幕的程序里，拖着选好，松手就复制了；程序自己占着鼠标的话，按住 {} 拖着选，再按 {}。': 'Select text in a card and copy it. In full-screen programs, drag over the text and it is copied when you let go. If the program uses the mouse itself, hold {} while you drag, then press {}.',
+  '提醒和监控': 'Notices and monitor', '长命令跑完、Claude Code 在等你，侧栏上会标一个橙点。点侧栏底下的 CPU、内存数字，打开系统监控。': 'An orange dot in the sidebar means a long command ended or Claude Code waits for you. Click the CPU and memory numbers at the bottom of the sidebar for the system monitor.',
+  '你自己的 tmux': 'Your own tmux', '用命令行开的 tmux 会话列在侧栏最下面，点一下就接上，关掉标签不会结束它。分栏的线能用鼠标拖。': 'Sessions you started from the command line are at the end of the sidebar. Click one to attach. Closing its tab does not end it. You can drag the borders between its panes.',
+  '完整的使用手册': 'Full user guide', '遇到问题，去 GitHub 上说': 'Report a problem on GitHub',
+
   // 系统监控
   '系统监控': 'System monitor', '打开系统监控': 'Open system monitor', '侧栏底下显示负载': 'Load at the bottom of the sidebar', 'CPU、内存和显卡用了多少。点它就打开系统监控。': 'CPU, memory and GPU use. Click it to open the system monitor.',
   '{} 天 {} 小时': '{} d {} h', '{} 小时 {} 分钟': '{} h {} min', '开机 {}': 'Up {}', '{} 线程': '{} threads', '10 分钟前': '10 minutes ago', '现在': 'Now',
