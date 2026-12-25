@@ -596,8 +596,11 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         home = os.path.expanduser("~")
         for cwd, wanted in (("~", home), ("~/没有这个", home), ("/usr/lib", "/usr/lib"), ("usr", home), ("/usr\0", home)):
             name = await self.create(cwd=cwd)
-            async with self.http.get("/api/sessions") as r:
-                self.assertEqual(next(s["cwd"] for s in await r.json() if s["name"] == name), wanted, cwd)
+
+            async def there():  # 刚起来的一瞬间，新进程可能还没切到那个目录
+                async with self.http.get("/api/sessions") as r:
+                    return next(s["cwd"] for s in await r.json() if s["name"] == name) == wanted
+            self.assertTrue(await eventually(there), cwd)
 
     async def test_monitor(self):
         async def get(path, **params):
