@@ -293,7 +293,7 @@ function createRow(address) {
     event.dataTransfer.setData('text/plain', name.textContent);
     event.dataTransfer.effectAllowed = 'move';
   };
-  row.ondragend = () => { dragged = null; };
+  row.ondragend = () => { dragged = null; markSpot(null); };
   row.update = (session) => {
     const { own, title, cwd, command, created, windows, gone } = session;
     const news = !gone && newsOf(session);
@@ -314,13 +314,65 @@ function createRow(address) {
   return row;
 }
 
-// 自己的在前，按开的先后排；布局里有、但已经不在了的也列出来
+// 先后由服务端定，自己的在前；布局里有、但已经不在了的也列出来
 function sideOrder() {
-  const alive = sessions.filter(({ name }) => !doomed.has(name)).sort((a, b) => a.created - b.created || a.name.localeCompare(b.name, 'en', { numeric: true }));
+  const alive = sessions.filter(({ name }) => !doomed.has(name));
   const known = new Set(sessions.map(({ name }) => name));
   const gone = dock.panels.map(({ view }) => view.content).filter(({ name, state }) => !known.has(name) && state === 'missing')
     .map(({ name, cwd, title }) => ({ name, cwd, title, own: isOwn(name), gone: true }));
   return [...alive.filter((s) => s.own), ...gone, ...alive.filter((s) => !s.own)];
+}
+
+// 在侧栏里拖一行，换它的位置。自己的终端和 tmux 会话各排各的
+const sideList = $('#sessions');
+let spot = null; // 松手会放在哪：{ row, after }
+
+function markSpot(next) {
+  spot?.row.classList.remove('spot-before', 'spot-after');
+  spot = next;
+  spot?.row.classList.add(spot.after ? 'spot-after' : 'spot-before');
+}
+
+function spotAt(y) {
+  const peers = [...sideList.querySelectorAll('.row')].filter(({ dataset }) => isOwn(dataset.session) === isOwn(dragged));
+  const below = peers.find((row) => { const { top, height } = row.getBoundingClientRect(); return y < top + height / 2; });
+  return below ? { row: below, after: false } : { row: peers.at(-1), after: true };
+}
+
+sideList.ondragover = (event) => {
+  if (!dragged) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  markSpot(spotAt(event.clientY));
+};
+sideList.ondragleave = ({ relatedTarget }) => { if (!sideList.contains(relatedTarget)) markSpot(null); };
+sideList.ondrop = (event) => {
+  if (!dragged) return;
+  event.preventDefault();
+  const { row, after } = spotAt(event.clientY);
+  markSpot(null);
+  if (row.dataset.session !== dragged) moveSession(dragged, row.dataset.session, after);
+};
+
+async function moveSession(address, target, after) {
+  const moved = sessions.find(({ name }) => name === address);
+  if (!moved) return;
+  const put = (list) => {
+    const rest = list.filter(({ name }) => name !== address);
+    const at = rest.findIndex(({ name }) => name === target);
+    rest.splice(at < 0 ? rest.length : at + after, 0, moved);
+    return rest;
+  };
+  sessions = put(sessions); // 先动，不等服务端
+  renderSide();
+  try {
+    await refreshing; // 正在路上的那次还是旧的先后
+    sessions = put(sessions);
+    await api('PUT', '/api/order', { names: sessions.map(({ name }) => name) });
+  } catch (error) {
+    toastError(error);
+  }
+  refreshSessions();
 }
 
 let sideFrame = 0;
@@ -337,8 +389,7 @@ function renderSide() {
       row.update(session);
       nodes.push(row);
     });
-    const list = $('#sessions');
-    if (nodes.length !== list.children.length || nodes.some((node, i) => node !== list.children[i])) list.replaceChildren(...nodes);
+    if (nodes.length !== sideList.children.length || nodes.some((node, i) => node !== sideList.children[i])) sideList.replaceChildren(...nodes);
     $('#new').title = `${t`新建终端`} ${chordLabel(keyFor('new'))}`;
     $('#new kbd').textContent = chordLabel(keyFor('new'));
     $('#settings-btn').title = `${t`设置`} ${chordLabel(keyFor('settings'))}`;
@@ -407,19 +458,23 @@ function showRowMenu(address, x, y) {
   const panel = panelOf(address);
   const own = isOwn(address);
   const name = rows.get(address)?.querySelector('.name');
-  const item = (act, label, run, className = '') => {
+  showMenu(x, y, [
+    ['open', panel ? t`切到它` : own ? t`打开` : t`接上（attach）`, () => openSession(address, undefined, session)],
+    session && panel && ['detach', own ? t`关掉标签，留在后台` : t`断开（detach），它继续跑`, () => panel.api.close()],
+    session && ['rename', t`改名`, () => (document.body.classList.contains('rail') && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))],
+    session && !own && ['copy', t`复制 attach 命令`, () => copyText(session.attach)],
+    ['kill', own ? t`结束` : t`删除这个 tmux 会话`, () => closeSession(address), 'danger'],
+  ]);
+}
+
+// 每一项：[代号, 文字, 点了做什么, 样子]
+function showMenu(x, y, items) {
+  const menu = $('#row-menu');
+  menu.replaceChildren(...items.filter(Boolean).map(([act, label, run, className = '']) => {
     const button = el('button', { textContent: label, className, onclick: () => { closeRowMenu(); run(); } });
     button.dataset.menu = act;
     return button;
-  };
-  const menu = $('#row-menu');
-  menu.replaceChildren(...[
-    item('open', panel ? t`切到它` : own ? t`打开` : t`接上（attach）`, () => openSession(address, undefined, session)),
-    session && panel && item('detach', own ? t`关掉标签，留在后台` : t`断开（detach），它继续跑`, () => panel.api.close()),
-    session && item('rename', t`改名`, () => (document.body.classList.contains('rail') && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))),
-    session && !own && item('copy', t`复制 attach 命令`, () => copyText(session.attach)),
-    item('kill', own ? t`结束` : t`删除这个 tmux 会话`, () => closeSession(address), 'danger'),
-  ].filter(Boolean));
+  }));
   menu.hidden = false;
   menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;

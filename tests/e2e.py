@@ -15,11 +15,11 @@ import websocket
 ROOT = Path(__file__).resolve().parents[1]
 SOCK = f"webterm-e2e-{os.getpid()}"
 OUT = SOCK + "-out"  # 扮演用户自己平时用的那份 tmux
-KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9, ""), "F2": (113, ""), "ArrowUp": (38, ""), "ArrowDown": (40, "")}
+KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9, ""), "F2": (113, ""), "ArrowUp": (38, ""), "ArrowDown": (40, ""), "Delete": (46, "")}
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -154,6 +154,7 @@ class Run:
         self.port, self.shots, self.srv, self.fails = free_port(), shots, None, []
         self.home = self.tmp / "home"
         self.home.mkdir()
+        os.environ.pop("XDG_DATA_HOME", None)  # 回收站跟着 HOME 走
         os.environ["HOME"] = str(self.home)  # 之后起的每个进程都算在内：不带配置的 bash 退出时会把 ~/.bash_history 截到 500 行
         (self.home / ".bashrc").write_text("HISTCONTROL=ignoreboth\nPS1='\\w\\$ '\nalias ll='ls -la'\n")
         (self.home / ".profile").write_text(". ~/.bashrc\n")
@@ -985,6 +986,122 @@ class Run:
         self.p.wait(state_is("tmux:聊天", "open"), "点通知就打开它")
         self.p.wait("!document.querySelector('.row.unread')&&!document.title.startsWith('(')", "都看过了")
         assert b
+
+    def t28_folders_and_trash(self):
+        top, trash = self.home / "edit", self.home / ".local/share/Trash/files"
+        (top / "src/deep").mkdir(parents=True)
+        for name in ("a.txt", "b.txt", "src/main.py"):
+            (top / name).write_text(name)
+        self.cmd(self.a, "cd ~/edit", "")
+        self.p.js("setFiles(true);true")
+        self.p.wait(f"!!{self.node(top / 'src')}&&{self.node(top / 'src')}.classList.contains('here')===false", "文件栏")
+        menu = lambda act: self.p.click(f"#row-menu [data-menu={act}]")
+        def right_click(path):
+            self.p.wait(f"!!{self.node(path)}", str(path))
+            x, y, w, h = self.p.js(f"(r=>[r.x,r.y,r.width,r.height])({self.node(path)}.getBoundingClientRect())")
+            for kind in ("mousePressed", "mouseReleased"):
+                self.p.mouse(kind, x + w * 0.4, y + h / 2, button="right", clickCount=1)
+        # 上面的按钮：建在终端所在的文件夹里；打字的时候文件栏自己刷新，不打断
+        self.p.click("#files [title='在终端所在的文件夹里新建文件夹']")
+        self.p.wait("document.activeElement.matches('.tree input')", "出现输入框")
+        self.p.text("新 的")
+        (top / "c.txt").write_text("c")
+        self.p.js("loadFiles().then(()=>true)")
+        assert self.p.js("document.activeElement.value") == "新 的"
+        self.shot("new-folder")
+        self.p.key("Enter")
+        self.p.wait(f"document.activeElement==={self.node(top / '新 的')}&&!!{self.node(top / 'c.txt')}&&!document.querySelector('.tree input')", "建好了，选中它")
+        assert (top / "新 的").is_dir()
+        # 右键：建在那个文件夹里；重名了接着改；Esc 放弃
+        right_click(top / "src")
+        self.shot("file-menu")
+        menu("mkdir")
+        self.p.wait("document.activeElement.matches('.tree input')", "出现输入框")
+        self.p.text("deep")
+        self.p.key("Enter")
+        self.p.wait("document.querySelector('#toast').innerText.includes('已经有同名的了')&&document.activeElement.value==='deep'", "重名")
+        self.p.text("er")
+        self.p.key("Enter")
+        self.p.wait(f"!!{self.node(top / 'src/deeper')}", "建在里面")
+        self.p.click("#files [title='在终端所在的文件夹里新建文件夹']")
+        self.p.wait("document.activeElement.matches('.tree input')", "出现输入框")
+        self.p.text("不要")
+        self.p.key("Escape")
+        self.p.wait("!document.querySelector('.tree input')", "放弃")
+        assert not (top / "不要").exists() and not self.p.js("files.hidden")
+        # 删除：文件、有东西的文件夹，都进回收站，能撤销
+        self.click_node(top / "src/main.py")
+        self.p.wait("!peek.hidden", "正在看这个文件")
+        right_click(top / "src")
+        menu("trash")
+        self.p.wait(f"!{self.node(top / 'src')}&&peek.hidden&&document.querySelector('#toast').innerText.includes('「src」移到了回收站')", "没了，看着的文件也关掉")
+        self.shot("trashed")
+        assert (trash / "src/main.py").exists() and not (top / "src").exists()
+        self.p.click("#toast button")
+        self.p.wait(f"!!{self.node(top / 'src/main.py')}", "撤销就回来，原来展开的还展开着")
+        assert (top / "src/main.py").read_text() == "src/main.py" and not (trash / "src").exists()
+        self.p.js(f"{self.node(top / 'a.txt')}.focus();true")
+        self.p.key("Delete")
+        self.p.wait(f"!{self.node(top / 'a.txt')}&&document.activeElement==={self.node(top / 'b.txt')}", "Delete 键，然后轮到下一个")
+        assert (trash / "a.txt").exists() and (top / "b.txt").exists()
+        # 终端自己在的文件夹不给删
+        self.p.js("setRoot(place.root.split('/').slice(0,-1).join('/'));true")
+        right_click(top)
+        menu("trash")
+        self.p.wait("document.querySelector('#toast').innerText.includes('终端正在这个文件夹里')", "拦下来")
+        assert top.exists()
+        # ⋯ 按钮，点不会顺带打开文件
+        self.p.js(f"{self.node(top / 'b.txt')}.focus();{self.node(top / 'b.txt')}.id='b-txt';true")
+        self.p.click("#b-txt .more")
+        self.p.wait("!document.querySelector('#row-menu').hidden&&peek.hidden", "菜单")
+        self.p.key("Escape")
+        self.p.js("setFiles(false);true")
+
+    def t29_reorder(self):
+        b, c = self.new(), self.new()
+        for name in ("x", "y"):
+            tmux("new-session", "-d", "-s", name, "bash --norc", sock=OUT)
+        self.p.wait(f"!!{side('tmux:x')}&&!!{side('tmux:y')}", "侧栏出现", timeout=10)
+        order = "[...document.querySelectorAll('#sessions .row')].map(r=>r.dataset.session)"
+        assert self.p.js(order) == [self.a, b, c, "tmux:x", "tmux:y"], self.p.js(order)
+        def move(name, target, part):
+            x, y, w, h = self.p.rect(f'#sessions [data-session="{target}"]')
+            self.p.drag(*self.p.center(f'#sessions [data-session="{name}"] .badge'), x + w / 2, y + h * part)
+        # 拖到半路停住，看那条线
+        self.p.js(f"dragged={json.dumps(c)};true")
+        x, y, w, h = self.p.rect(f'#sessions [data-session="{self.a}"]')
+        self.p.js(f"sideList.dispatchEvent(new DragEvent('dragover',{{clientX:{x + 20},clientY:{y + 3},dataTransfer:new DataTransfer(),bubbles:true,cancelable:true}}));true")
+        assert self.p.js(f"{side(self.a)}.classList.contains('spot-before')")
+        self.shot("reorder")
+        self.p.js("dragged=null;markSpot(null);true")
+        tabs = self.p.js("window.webterm.dock().panels.map(p=>p.id)")
+        move(c, self.a, 0.2)
+        self.p.wait(f"JSON.stringify({order})==={json.dumps(json.dumps([c, self.a, b, 'tmux:x', 'tmux:y'], separators=(',', ':'), ensure_ascii=False))}", "拖到最前面")
+        move(c, self.a, 0.8)
+        move(c, "tmux:x", 0.8)  # 自己的和 tmux 的各排各的：拖过界就放在自己这边的最后
+        want = [self.a, b, c]
+        self.p.wait(f"JSON.stringify({order}.slice(0,3))==={json.dumps(json.dumps(want, separators=(',', ':')))}", "放在自己这边的最后")
+        move(b, self.a, 0.1)
+        move("tmux:y", "tmux:x", 0.2)
+        want = [b, self.a, c, "tmux:y", "tmux:x"]
+        same = f"JSON.stringify({order})==={json.dumps(json.dumps(want, separators=(',', ':')))}"
+        self.p.wait(same, "都排好了")
+        assert self.p.js("window.webterm.dock().panels.map(p=>p.id)") == tabs and not self.p.js("!!document.querySelector('.spot-before,.spot-after')"), "右边的不动"
+        self.until(lambda: json.loads((self.tmp / "state/order.json").read_text())[0].startswith("own"), "存在服务器上")
+        self.p.js("refreshSessions().then(()=>new Promise(r=>setTimeout(r,100))).then(()=>true)")
+        assert self.p.js(same), "刷新列表以后不变"
+        self.open()
+        self.p.wait(same, "重新打开还是这样")
+        d = self.new()
+        want.insert(3, d)
+        self.p.wait(f"JSON.stringify({order})==={json.dumps(json.dumps(want, separators=(',', ':')))}", "新开的在自己这边的最后")
+        self.p.cdp("Input.dispatchKeyEvent", type="rawKeyDown", key="1", code="Digit1", windowsVirtualKeyCode=49, modifiers=ALT)
+        self.p.wait(f"window.webterm.dock().activePanel.view.content.name==={json.dumps(b)}", "Alt+1 是新的第一个")
+        # 往右拖还是分屏
+        self.p.wait(f"(r=>r.y<100)(document.querySelector({json.dumps(term(b))}).getBoundingClientRect())", "切过去的那个摆好了")
+        x, y, w, h = self.p.rect(term(b))
+        self.p.drag(*self.p.center(f'#sessions [data-session="{self.a}"] .badge'), x + w * 0.95, y + h / 2)
+        self.p.wait(f"(r=>r.x>{x + 100}&&r.width>100)(document.querySelector({json.dumps(term(self.a))}).getBoundingClientRect())", "拖到右边分屏")
 
     def t27_phone(self):
         b = self.new()

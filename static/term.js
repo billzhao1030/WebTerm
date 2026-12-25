@@ -24,6 +24,7 @@ const ICONS = {
   rows: 'M2.5 3h11v10h-11zM2.5 6.3h11M2.5 9.7h11',
   grid: 'M2.5 3h11v10h-11zM8 3v10M2.5 8h11',
   folder: 'M2 4.5h4l1.5 1.7H14v6.3H2z',
+  newFolder: 'M2 4.5h4l1.5 1.7H14v6.3H2zM8 7.6v3.4M6.3 9.3h3.4',
   file: 'M4 2.5h5l3 3v8H4zM9 2.5v3h3',
   next: 'M6.5 4.5L10 8l-3.5 3.5',
   down: 'M4.5 6.5L8 10l3.5-3.5',

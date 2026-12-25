@@ -1,6 +1,6 @@
 'use strict';
 
-// 右边的「文件」栏：一棵跟着当前终端走的目录树，点文件看内容。只看不改。
+// 右边的「文件」栏：一棵跟着当前终端走的目录树，点文件看内容，能新建文件夹，能删除。
 
 const files = $('#files');
 const peek = $('#peek');
@@ -14,6 +14,7 @@ const listings = new Map(); // 文件夹路径 → 服务端给的内容
 let place = null; // 正在看的那个
 let shown = ''; // 上次画的是什么，没变就不重画，免得打断点击
 let peeking = null; // 正在看的文件
+let making = false; // 正在给新文件夹起名字，这时先不重画，免得打断
 
 const join = (folder, name) => (folder === '/' ? '' : folder) + '/' + name;
 const inside = (path, folder) => path === folder || path.startsWith(folder === '/' ? '/' : `${folder}/`);
@@ -104,43 +105,51 @@ function* visible(path = place.root, level = 1) {
   if (listing.more) yield { note: t`还有 ${listing.more} 项没列出来`, path: join(path, ''), level };
 }
 
-let loading = false, again = false, loadTimer;
+let loading = null, again = false, loadTimer;
 function loadSoon() {
   clearTimeout(loadTimer);
   loadTimer = setTimeout(loadFiles, 80);
 }
 
-async function loadFiles() {
-  if (loading) { again = true; return; }
-  if (!place) return;
-  loading = true;
+// 取完、画好才算完。正在取的时候又叫它，就在后面再取一遍
+function loadFiles() {
+  again = true;
+  loading ??= (async () => {
+    while (again) {
+      again = false;
+      if (place) await fetchListings();
+      renderFiles();
+    }
+  })().finally(() => { loading = null; });
+  return loading;
+}
+
+async function fetchListings() {
   try {
     // 刚展开的文件夹里可能还有开着的，一层层问下去，问到没有新的为止
     const asked = new Set();
-    for (;;) {
+    while (place && asked.size <= 1500) {
       const wanted = [place.root, ...[...visible()].filter(({ open }) => open).map(({ path }) => path)].filter((path) => !asked.has(path)).slice(0, 300);
-      if (!wanted.length || asked.size > 1500) break;
+      if (!wanted.length) break;
       wanted.forEach((path) => asked.add(path));
       for (const [path, listing] of Object.entries(await api('POST', '/api/dirs', { paths: wanted }))) listings.set(path, listing);
-      if (!place) break;
     }
   } catch { /* 断线了，重连后侧栏刷新时会再来 */ }
-  loading = false;
-  renderFiles();
-  if (again) { again = false; loadFiles(); }
 }
 
 // ---------- 画 ----------
 
 function renderFiles() {
+  if (making) return;
   const list = place ? [...visible()] : [];
   const problem = !place ? t`打开一个终端，这里就显示它所在的文件夹。` : listings.get(place.root)?.error ?? (listings.has(place.root) && !list.length ? t`这个文件夹是空的` : '');
   const next = JSON.stringify([place?.root, place?.cwd, list, problem, peeking, prefs.dotfiles, canEnter()]);
   if (next !== shown) {
     shown = next;
-    const focused = tree.contains(document.activeElement) ? document.activeElement.closest('.node')?.dataset.path : null;
+    const focused = tree.contains(document.activeElement) ? document.activeElement.closest('.node') : null;
+    const at = [...tree.children].indexOf(focused);
     tree.replaceChildren(...list.map(createNode), ...(problem ? [el('p', { className: 'hint', textContent: problem })] : []));
-    if (focused) nodeAt(focused)?.focus({ preventScroll: true });
+    if (focused) (nodeAt(focused.dataset.path) ?? tree.children[Math.min(at, list.length - 1)])?.focus({ preventScroll: true }); // 它没了就轮到下一个
     renderCrumbs();
   }
   if (place?.scrollTo) {
@@ -189,7 +198,9 @@ function createNode({ note, name, path, level, dir, link, open, items, size, err
     el('span', { className: 'name', textContent: name }), el('span', { className: 'about', textContent: about }),
     el('span', { className: 'acts' },
       ...(dir && canEnter() && path !== place.cwd ? [act(t`进入`, t`在终端里 cd 到这里`, () => enter(path))] : []),
-      act(t`填入`, t`把路径填进终端的输入框`, () => insert(path))));
+      act(t`填入`, t`把路径填进终端的输入框`, () => insert(path)),
+      el('button', { className: 'more', title: t`更多`, tabIndex: -1, onclick: (event) => { event.stopPropagation(); showNodeMenu(path, dir, event.clientX, event.clientY); } }, icon('more'))));
+  node.oncontextmenu = (event) => { event.preventDefault(); showNodeMenu(path, dir, event.clientX, event.clientY); };
   node.onclick = () => { node.focus(); if (dir) toggle(path); else openFile(path); };
   return node;
 }
@@ -232,6 +243,82 @@ function insert(paths, view = activeView()) {
   if (view.mode === 'idle') view.composer.insert(text);
   else view.term.paste(`${text} `); // 正在跑的程序，比如 Claude Code，像粘贴一样给它
   focusActive();
+}
+
+// ---------- 新建文件夹和删除 ----------
+
+function showNodeMenu(path, dir, x, y) {
+  nodeAt(path)?.focus({ preventScroll: true });
+  showMenu(x, y, [
+    dir && canEnter() && path !== place.cwd && ['enter', t`进入`, () => enter(path)],
+    ['insert', t`把路径填进终端`, () => insert(path)],
+    ['copy', t`复制路径`, () => copyText(path)],
+    dir && ['mkdir', t`在里面新建文件夹`, () => makeFolder(path)],
+    ['trash', t`删除`, () => trash(path), 'danger'],
+  ]);
+}
+
+// 在树里要建的地方出现一个输入框。回车或点别处就建，Esc 放弃
+async function makeFolder(folder) {
+  if (making || !place) return;
+  const input = el('input', { type: 'text', className: 'rename', placeholder: t`新文件夹的名字`, maxLength: 200, spellcheck: false, autocapitalize: 'off' });
+  const row = el('div', { className: 'node dir' }, icon('none'), icon('folder'), input);
+  if (!inside(folder, place.root)) place.root = folder;
+  for (const path of parents(folder)) if (inside(path, place.root)) place.open.add(path);
+  await loadFiles();
+  if (making || !place) return;
+  const parent = nodeAt(folder);
+  row.style.setProperty('--level', parent ? Number(parent.style.getPropertyValue('--level')) + 1 : 1);
+  if (parent) parent.after(row);
+  else tree.prepend(row);
+  making = true;
+  let busy = false;
+  const done = (path) => {
+    busy = true;
+    making = false;
+    row.remove();
+    shown = '';
+    if (place && path) place.scrollTo = path;
+    return loadFiles().then(() => { if (path) nodeAt(path)?.focus({ preventScroll: true }); });
+  };
+  const finish = async (save) => {
+    if (busy) return;
+    const name = input.value.trim();
+    if (!save || !name) return done();
+    busy = true;
+    try {
+      const { path } = await api('POST', '/api/mkdir', { dir: folder, name });
+      await done(path);
+      if (name.startsWith('.') && !prefs.dotfiles) toast(t`建好了。名字以点开头，点右上角的眼睛才看得见`, { ms: 5000 });
+    } catch (error) {
+      toastError(error);
+      busy = false;
+      if (document.activeElement !== input) done(); // 还在输入框里就让人接着改
+    }
+  };
+  input.onkeydown = (event) => {
+    event.stopPropagation();
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') finish(true);
+    if (event.key === 'Escape') finish(false);
+  };
+  input.onblur = () => finish(true);
+  input.focus();
+  row.scrollIntoView({ block: 'nearest' });
+}
+
+// 挪进系统的回收站，所以不用先问，点错了能撤销
+async function trash(path) {
+  if (inside(place.cwd, path)) return toast(t`终端正在这个文件夹里，先 cd 到别处再删`, { ms: 5000 });
+  try {
+    const { kept } = await api('POST', '/api/trash', { path });
+    if (peeking && inside(peeking, path)) closeFile();
+    const undo = () => api('POST', '/api/restore', { kept }).catch(toastError).finally(loadFiles);
+    toast(t`「${path.split('/').at(-1)}」移到了回收站`, { button: t`撤销`, onClick: undo, ms: 8000 });
+  } catch (error) {
+    toastError(error);
+  }
+  loadFiles();
 }
 
 // ---------- 看文件 ----------
@@ -302,6 +389,7 @@ tree.onkeydown = (event) => {
     ArrowLeft: () => { if (dir && open) toggle(path); else nodeAt(path.slice(0, path.lastIndexOf('/')))?.focus(); },
     Enter: () => node.click(),
     ' ': () => node.click(),
+    Delete: () => trash(path),
   };
   if (!Object.hasOwn(keys, event.key)) return;
   event.preventDefault();
@@ -323,6 +411,7 @@ function showHidden() {
 }
 files.append(
   el('header', {}, el('b', { textContent: t`文件` }), tool('upload', t`上传文件到终端所在的文件夹`, () => pickFiles()),
+    tool('newFolder', t`在终端所在的文件夹里新建文件夹`, () => { if (place) makeFolder(place.cwd); }),
     tool('target', t`回到终端现在的文件夹`, () => { if (place) { place.root = place.cwd; loadFiles(); } }),
     tool('unfold', t`全部再展开一层`, expandMore), tool('fold', t`全部收起`, collapseAll), hiddenButton,
     tool('close', t`关掉这一栏`, () => { setFiles(false); focusActive(); })),

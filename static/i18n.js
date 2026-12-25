@@ -111,6 +111,9 @@ const EN = {
   // 文件栏
   '还有 {} 项没列出来': '{} more not listed', '{} 项': (n) => `${n} ${n === 1 ? 'item' : 'items'}`, '空': 'empty', '这是一个链接': 'This is a link',
   '打开一个终端，这里就显示它所在的文件夹。': 'Open a terminal to see its folder here.', '这个文件夹是空的': 'This folder is empty',
+  '新文件夹的名字': 'New folder name', '在里面新建文件夹': 'New folder inside', '在终端所在的文件夹里新建文件夹': "New folder in the terminal's folder", '把路径填进终端': 'Put the path in the terminal',
+  '「{}」移到了回收站': 'Moved “{}” to the trash', '终端正在这个文件夹里，先 cd 到别处再删': 'The terminal is in this folder. cd somewhere else before deleting it.',
+  '建好了。名字以点开头，点右上角的眼睛才看得见': 'Created. The name starts with a dot, so click the eye at the top right to see it',
   '进入': 'Enter', '在终端里 cd 到这里': 'cd here in the terminal', '填入': 'Insert', '把路径填进终端的输入框': 'Put the path in the input box',
   '剩下的文件夹里东西太多，点名字单独展开': 'The remaining folders are very large. Click one to expand it', '已经全部展开了': 'Everything is expanded',
   '终端里有程序在跑，等它结束再进': 'A program is running in the terminal. Wait for it to finish',

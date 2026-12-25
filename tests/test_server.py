@@ -44,7 +44,7 @@ def start_server(state_dir, prelude="pass", args=()):
     code = f"import os, sys; sys.path.insert(0, {str(ROOT)!r}); {prelude}; import server; server.main()"
     proc = subprocess.Popen(
         [sys.executable, "-c", code, "--port", str(port), "--tmux-socket", TMUX_SOCKET, "--outside-socket", OUTSIDE_SOCKET, "--state-dir", state_dir, *args],
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, env={**os.environ, "XDG_DATA_HOME": f"{state_dir}/data"},  # 回收站也用临时的
     )
     for _ in range(100):
         try:
@@ -144,7 +144,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(items["b.txt"]["size"], 5)
             self.assertEqual((items["断链"]["size"], items["断链"]["link"]), (None, True))
             self.assertIsNone(items["locked"]["items"])
-            self.assertEqual([dirs[p]["error"] for p in (f"{top}/locked", missing, f"{top}/b.txt")], ["没有权限看", "已经不在了", "已经不在了"])
+            self.assertEqual([dirs[p]["error"] for p in (f"{top}/locked", missing, f"{top}/b.txt")], ["没有权限", "已经不在了", "已经不在了"])
             name = next(n for n in items if n.endswith("\x1b"))  # 不是合法 UTF-8 的名字，拿去再问要还能找到
             _, dirs = await self.look("/api/dirs", paths=[f"{top}/{name}"])
             self.assertEqual(list(dirs.values()), [{"items": [], "more": 0}])
@@ -413,7 +413,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((used - translated, translated - used), (set(), set()), "（没翻的，多余的）")
 
     async def test_errors_follow_the_language(self):
-        for language, wanted in (("zh-CN,zh;q=0.9", "没有权限看"), ("en", "No permission"), ("", "No permission")):
+        for language, wanted in (("zh-CN,zh;q=0.9", "没有权限"), ("en", "No permission"), ("", "No permission")):
             async with self.http.post("/api/dirs", json={"paths": ["/root"]}, headers={"Accept-Language": language}) as r:
                 self.assertIn(wanted, json.dumps(await r.json(), ensure_ascii=False))
 
@@ -450,11 +450,103 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 async with http.post("/api/upload", params={"dir": str(tmp), "name": "evil"}, data=b"x") as r:
                     self.assertEqual(r.status, 403)
 
+    async def test_folders_and_trash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            trash = self.state / "data/Trash"
+            self.assertEqual(await self.look("/api/mkdir", dir=str(tmp), name="新 的"), (201, json.dumps({"path": str(tmp / "新 的")})))
+            self.assertTrue((tmp / "新 的").is_dir())
+            self.assertEqual(await self.look("/api/mkdir", dir=str(tmp), name="新 的"), (409, "已经有同名的了"))
+            for folder, name in ((tmp, "a/b"), (tmp, ".."), (tmp, ""), ("relative", "x"), (tmp, "a\0b")):
+                self.assertEqual((await self.look("/api/mkdir", dir=str(folder), name=name))[0], 400, name)
+            self.assertEqual(await self.look("/api/mkdir", dir=str(tmp / "nope"), name="x"), (409, "已经不在了"))
+
+            async def remove(path):
+                status, answer = await self.look("/api/trash", path=str(path))
+                self.assertEqual(status, 200, answer)
+                self.assertFalse(os.path.lexists(path))
+                return Path(answer["kept"])
+
+            # 文件、同名的、有东西的文件夹、链接、名字不是 UTF-8 的，都能删，都能放回来
+            (tmp / "新 的/里面.txt").write_text("1")
+            (tmp / "a.txt").write_text("first")
+            (tmp / "link").symlink_to(tmp / "新 的")
+            odd = Path(os.fsdecode(os.fsencode(tmp) + b"/\xff%41"))
+            odd.write_text("odd")
+            first = await remove(tmp / "a.txt")
+            self.assertEqual(first, trash / "files/a.txt")
+            self.assertRegex((trash / "info/a.txt.trashinfo").read_text(), rf"^\[Trash Info\]\nPath={re.escape(str(tmp))}/a\.txt\nDeletionDate=\d{{4}}-\d\d-\d\dT[\d:]{{8}}\n$")
+            (tmp / "a.txt").write_text("second")
+            second = await remove(tmp / "a.txt")
+            self.assertNotEqual(first, second)
+            link = await remove(tmp / "link")
+            self.assertTrue((tmp / "新 的/里面.txt").exists())
+            folder, strange = await remove(tmp / "新 的"), await remove(odd)
+            for kept in (link, folder, strange, second):
+                self.assertEqual((await self.look("/api/restore", kept=str(kept)))[0], 204)
+            self.assertEqual(((tmp / "link/里面.txt").read_text(), odd.read_text(), (tmp / "a.txt").read_text()), ("1", "odd", "second"))
+            # 原来的地方又有了同名的：不覆盖
+            self.assertEqual(await self.look("/api/restore", kept=str(first)), (409, "已经有同名的了"))
+            self.assertEqual((first.read_text(), (tmp / "a.txt").read_text()), ("first", "second"))
+            self.assertEqual([p.name for p in (trash / "info").iterdir()], ["a.txt.trashinfo"])
+
+            self.assertEqual(await self.look("/api/trash", path=str(first)), (409, "不行：它已经在回收站里了"))
+            self.assertEqual((await self.look("/api/trash", path=str(self.state / "data")))[0], 409)  # 回收站自己在里面
+            self.assertEqual((await self.look("/api/trash", path="/etc/hostname"))[0], 409)
+            self.assertEqual(await self.look("/api/trash", path=str(tmp / "nope")), (409, "已经不在了"))
+            for path in ("/", f"{tmp}/..", f"{tmp}/", "relative", f"{tmp}/a\0"):
+                self.assertEqual((await self.look("/api/trash", path=path))[0], 400, path)
+            for kept in (str(tmp / "a.txt"), str(trash / "files/nope")):
+                self.assertIn((await self.look("/api/restore", kept=kept))[0], (400, 409), kept)
+            self.assertEqual([p.name for p in (trash / "info").iterdir()], ["a.txt.trashinfo"])  # 没删成的不留痕迹
+
+    @unittest.skipUnless(os.stat("/dev/shm").st_dev != os.stat("/tmp").st_dev, "要有第二个盘")
+    async def test_trash_on_another_disk(self):
+        mine = Path(f"/dev/shm/.Trash-{os.getuid()}")
+        before = set(mine.glob("*/*"))
+        if not mine.exists():
+            self.addCleanup(lambda: [folder.rmdir() for folder in (mine / "files", mine / "info", mine)])
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
+            file = Path(tmp, "别的盘.txt")
+            file.write_text("x")
+            status, answer = await self.look("/api/trash", path=str(file))
+            self.assertEqual((status, Path(answer["kept"]).parent, file.exists()), (200, mine / "files", False))
+            self.assertEqual((await self.look("/api/restore", kept=answer["kept"]))[0], 204)
+            self.assertEqual(file.read_text(), "x")
+        self.assertEqual(set(mine.glob("*/*")), before)
+
+    async def test_order(self):
+        """自己排的先后：所有设备一样，改名不变，新开的在最后，记坏了也能用。"""
+        a, b, c = [await self.create() for _ in range(3)]
+        tmux("new-session", "-d", "-s", "order-x", sock=OUTSIDE_SOCKET)
+        tmux("new-session", "-d", "-s", "order-y", sock=OUTSIDE_SOCKET)
+        x, y = "tmux:order-x", "tmux:order-y"
+
+        async def names(*wanted):
+            async with self.http.get("/api/sessions") as r:
+                return [s["name"] for s in await r.json() if s["name"] in wanted]
+
+        async def arrange(value):
+            async with self.http.put("/api/order", json={"names": value}) as r:
+                return r.status
+
+        self.assertEqual(await names(a, b, c, x, y), [a, b, c, x, y])
+        self.assertEqual(await arrange([y, c, "不存在", a, b, x]), 204)
+        self.assertEqual(await names(a, b, c, x, y), [c, a, b, y, x])  # 自己的总在前
+        async with self.http.patch(f"/api/sessions/{c}", json={"name": "改过名"}) as r:
+            self.assertEqual(r.status, 200)
+        d = await self.create()
+        self.assertEqual(await names(a, b, "改过名", d), ["改过名", a, b, d])
+        for bad in ("x", [1], None):
+            self.assertEqual(await arrange(bad), 400)
+        (self.state / "order.json").write_text("坏的")
+        self.assertCountEqual(await names(a, b, "改过名", d), [a, b, "改过名", d])
+
     async def why_not(self, folder):
         try:
             open(f"{folder}/x", "xb")
         except OSError as e:
-            return {PermissionError: "没有权限看", FileNotFoundError: "已经不在了"}.get(type(e)) or f"打不开：{e.strerror}"
+            return {PermissionError: "没有权限", FileNotFoundError: "已经不在了"}.get(type(e)) or f"不行：{e.strerror}"
 
     @staticmethod
     def exists(path, wanted=True):

@@ -8,6 +8,7 @@ import codecs
 import contextlib
 import contextvars
 import ctypes
+import errno
 import fcntl
 import ipaddress
 import itertools
@@ -26,7 +27,7 @@ import termios
 import time
 import weakref
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 from aiohttp import WSMsgType, web
 
@@ -54,6 +55,21 @@ SOCKETS = web.AppKey("sockets", weakref.WeakSet)
 
 # tailscale0 上的 100.x 是别人的 tailnet，那边不给进
 CLOSED_TO = ipaddress.ip_network("100.64.0.0/10")
+
+
+def read_json(path, kind):
+    """没有、坏了、或者不是 kind，都当作没有。"""
+    try:
+        value = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, kind) else None
+
+
+def write_file(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
 
 
 # ---------- 谁能进来 ----------
@@ -424,10 +440,11 @@ class Watcher:
 class Engine:
     """两份 tmux：own 是 webterm 自己的，用户看不见；outside 是用户平时用的，只能接上和结束。"""
 
-    def __init__(self, own_socket, outside_socket, logs):
+    def __init__(self, own_socket, outside_socket, state_dir):
         self.own = Tmux(own_socket, "-f", str(ROOT / "engine.conf"))
         self.outside = Tmux(outside_socket)
-        self.logs = logs
+        self.logs = state_dir / "log"
+        self.order_file = state_dir / "order.json"  # 用户自己排的先后，所有设备共用
         self.watchers = [Watcher(self.own), Watcher(self.outside)]
 
     async def watch(self, _app):
@@ -445,8 +462,21 @@ class Engine:
             for s in sessions:
                 s["news"] = watcher.news.get(s["id"])
         attach = ["tmux", "attach", "-t"] if self.outside.socket == "default" else ["tmux", "-L", self.outside.socket, "attach", "-t"]
-        return [{**s, "own": True} for s in own] + [
+        found = [{**s, "own": True} for s in own] + [
             {**s, "name": OUTSIDE + s["name"], "own": False, "attach": shlex.join([*attach, s["name"]])} for s in outside]
+        order = read_json(self.order_file, list) or []
+        rank = {key: n for n, key in enumerate(order)}
+        # 没排过的在后面，按开的先后；t2 在 t10 前面
+        return sorted(found, key=lambda s: (not s["own"], rank.get(self.key(s), len(order)), s["created"], len(s["name"]), s["name"]))
+
+    @staticmethod
+    def key(session):
+        """改了名还是它。tmux 重启后编号会从头来，所以带上创建时间。"""
+        return f"{'own' if session['own'] else 'tmux'} {session['id']} {session['created']}"
+
+    async def arrange(self, names):
+        keys = {s["name"]: self.key(s) for s in await self.sessions()}
+        write_file(self.order_file, json.dumps([keys[name] for name in names if name in keys]).encode())
 
     async def create(self, name, cwd):
         """建好返回 True，重名返回 False。"""
@@ -714,11 +744,13 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 
 def why(error):
     if isinstance(error, PermissionError):
-        return say("没有权限看", "No permission")
+        return say("没有权限", "No permission")
     if isinstance(error, (FileNotFoundError, NotADirectoryError)):
         return say("已经不在了", "No longer there")
+    if isinstance(error, FileExistsError):
+        return say("已经有同名的了", "That name is already taken")
     reason = getattr(error, "strerror", None) or error
-    return say(f"打不开：{reason}", f"Cannot open: {reason}")
+    return say(f"不行：{reason}", f"Failed: {reason}")
 
 
 def count_items(path):
@@ -798,6 +830,65 @@ def new_file(folder, name):
         path = os.path.join(folder, f"{stem} ({n}){ext}" if n else name)
         with contextlib.suppress(FileExistsError):
             return open(path, "xb"), path
+
+
+# 删除就是挪进系统的回收站，桌面上的文件管理器也认得。规矩见 freedesktop.org 的 Trash 规范：
+# files/ 里放东西，info/ 里记着原来在哪。挪动不能跨盘，所以别的盘用那个盘最上层的 .Trash-用户号
+
+
+def trash_for(path):
+    """返回 (回收站, 里面记的路径从哪算起)。"""
+    disk = os.lstat(path).st_dev
+    home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "Trash"
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if home.stat().st_dev == disk:
+        return home, "/"
+    top = os.path.dirname(path)
+    while top != "/" and os.lstat(os.path.dirname(top)).st_dev == disk:
+        top = os.path.dirname(top)
+    trash = Path(top, f".Trash-{os.getuid()}")
+    trash.mkdir(mode=0o700, exist_ok=True)
+    return trash, top
+
+
+def move_to_trash(path):
+    """返回它在回收站里的路径。"""
+    path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))  # 链接本身不跟过去
+    trash, top = trash_for(path)
+    if Path(path).is_relative_to(trash):
+        raise OSError(errno.EINVAL, say("它已经在回收站里了", "It is already in the trash"))
+    for folder in ("files", "info"):
+        (trash / folder).mkdir(mode=0o700, exist_ok=True)
+    about = f"[Trash Info]\nPath={quote(os.fsencode(os.path.relpath(path, top) if top != '/' else path))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
+    stem, ext = os.path.splitext(os.path.basename(path))
+    for n in itertools.count(1):
+        kept = trash / "files" / (f"{stem}.{n}{ext}" if n > 1 else stem + ext)
+        info = trash / "info" / f"{kept.name}.trashinfo"
+        with contextlib.suppress(FileExistsError):
+            info.touch(mode=0o600, exist_ok=False)  # 先占住名字
+            if not os.path.lexists(kept):
+                break
+            info.unlink()
+    try:
+        info.write_text(about)
+        os.rename(path, kept)
+    except BaseException:
+        info.unlink()
+        raise
+    return str(kept)
+
+
+def restore(kept):
+    """放回原来的地方。那里已经有同名的就不动。"""
+    kept = Path(kept)
+    trash = kept.parent.parent
+    info = trash / "info" / f"{kept.name}.trashinfo"
+    path = os.fsdecode(unquote_to_bytes(re.search(r"^Path=(.+)$", info.read_text(), re.M)[1]))
+    path = os.path.join(trash.parent, path)  # 本来就是绝对路径的不受影响
+    if os.path.lexists(path):
+        raise FileExistsError
+    os.rename(kept, path)
+    info.unlink()
 
 
 # ---------- 接口 ----------
@@ -943,6 +1034,12 @@ async def rename_session(request):
     return web.json_response({"name": name if tmux is engine.own else OUTSIDE + name})
 
 
+async def arrange_sessions(request):
+    names = await body_of(request, "names", lambda v: isinstance(v, list) and all(isinstance(name, str) for name in v))
+    await request.app[ENGINE].arrange(names)
+    return web.Response(status=204)
+
+
 async def kill_session(request):
     tmux, name = request.app[ENGINE].locate(request.match_info["name"])
     await tmux.kill(name)
@@ -974,6 +1071,10 @@ def is_path(value):
     return isinstance(value, str) and os.path.isabs(value)
 
 
+def is_file_name(value):
+    return isinstance(value, str) and value not in ("", ".", "..") and not re.search(r"[/\0]", value)
+
+
 # 看文件用 POST：这样 Origin 也要对得上。内容只装在 JSON 里给，不让浏览器把它当网页打开，不然你文件里的脚本就能操作终端
 async def show_dirs(request):
     paths = await body_of(request, "paths", lambda v: isinstance(v, list) and len(v) <= DIRS_MAX and all(map(is_path, v)))
@@ -988,10 +1089,38 @@ async def show_file(request):
         raise web.HTTPNotFound(text=why(e))
 
 
+async def make_folder(request):
+    folder = await body_of(request, "dir", is_path)
+    name = await body_of(request, "name", is_file_name)
+    path = os.path.join(folder, name)
+    try:
+        await asyncio.to_thread(os.mkdir, path)
+    except (OSError, ValueError) as e:
+        raise web.HTTPConflict(text=why(e))
+    return web.json_response({"path": path}, status=201)
+
+
+async def trash_path(request):
+    path = await body_of(request, "path", lambda v: is_path(v) and is_file_name(os.path.basename(v)) and "\0" not in v)
+    try:
+        return web.json_response({"kept": await asyncio.to_thread(move_to_trash, path)})
+    except OSError as e:
+        raise web.HTTPConflict(text=why(e))
+
+
+async def restore_path(request):
+    kept = await body_of(request, "kept", lambda v: is_path(v) and "\0" not in v and os.path.basename(os.path.dirname(v)) == "files")
+    try:
+        await asyncio.to_thread(restore, kept)
+    except OSError as e:
+        raise web.HTTPConflict(text=why(e))
+    return web.Response(status=204)
+
+
 async def upload(request):
     """文件内容就是请求体，边收边写。传到一半断了，写了一半的删掉。"""
     folder, name = request.query.get("dir", ""), request.query.get("name", "")
-    if not os.path.isabs(folder) or name in ("", ".", "..") or "/" in name or "\0" in folder + name:
+    if not os.path.isabs(folder) or "\0" in folder or not is_file_name(name):
         raise web.HTTPBadRequest(text=say("文件名或文件夹不对", "Bad file name or folder"))
     try:
         file, path = await asyncio.to_thread(new_file, folder, name)
@@ -1020,11 +1149,7 @@ async def search(request):
 
 
 async def get_layout(request):
-    try:
-        layout = json.loads((request.app[STATE_DIR] / "layout.json").read_bytes())
-    except (OSError, ValueError):
-        layout = None
-    return web.json_response(layout if isinstance(layout, dict) else None)
+    return web.json_response(read_json(request.app[STATE_DIR] / "layout.json", dict))
 
 
 async def put_layout(request):
@@ -1035,10 +1160,7 @@ async def put_layout(request):
         valid = False
     if not valid:
         raise web.HTTPBadRequest(text=say("布局要是 JSON 对象", "The layout must be a JSON object"))
-    path = request.app[STATE_DIR] / "layout.json"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(raw)
-    tmp.replace(path)
+    write_file(request.app[STATE_DIR] / "layout.json", raw)
     return web.Response(status=204)
 
 
@@ -1056,7 +1178,7 @@ async def tmux_errors(request, handler):
 
 def make_app(own_socket, outside_socket, state_dir):
     app = web.Application(middlewares=[language, guard, tmux_errors], client_max_size=LAYOUT_MAX)
-    app[ENGINE] = Engine(own_socket, outside_socket, state_dir / "log")
+    app[ENGINE] = Engine(own_socket, outside_socket, state_dir)
     app[STATE_DIR] = state_dir
     app[SOCKETS] = weakref.WeakSet()
     app.cleanup_ctx.append(app[ENGINE].watch)
@@ -1073,6 +1195,10 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_post("/api/dirs", show_dirs)
     app.router.add_post("/api/file", show_file)
     app.router.add_post("/api/upload", upload)
+    app.router.add_post("/api/mkdir", make_folder)
+    app.router.add_post("/api/trash", trash_path)
+    app.router.add_post("/api/restore", restore_path)
+    app.router.add_put("/api/order", arrange_sessions)
     app.router.add_post("/api/search", search)
     app.router.add_get("/api/layout", get_layout)
     app.router.add_put("/api/layout", put_layout)
