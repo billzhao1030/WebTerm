@@ -219,9 +219,9 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 .composer:focus-within { border-color: var(--accent); }
 .composer .info { display: flex; align-items: center; gap: 10px; min-height: 22px; font-size: 12px; color: var(--dim); }
 .composer .place { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer .branch { font-family: var(--mono); padding: 0 8px; border-radius: 9px; background: var(--button); white-space: nowrap; }
-.composer .status { flex: 1; text-align: right; white-space: nowrap; }
-.composer .info button { font-size: 12px; padding: 0 9px; white-space: nowrap; }
+.composer .branch { min-width: 2em; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); padding: 0 8px; border-radius: 9px; background: var(--button); white-space: nowrap; }
+.composer .status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; white-space: nowrap; }
+.composer .info button { flex: none; font-size: 12px; padding: 0 9px; white-space: nowrap; }
 .composer .raw { opacity: .75; }
 .composer .stop { display: none; }
 .composer .entry { display: flex; gap: 9px; margin-top: 3px; font: var(--weight) var(--size)/var(--line-height) var(--mono); }
@@ -263,7 +263,6 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
   .node { height: 38px; } #peek { inset: 0; width: 100%; border: 0; } #peek header button { padding: 6px 10px; } #peek header .about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .term { --frame: 6px; } .term-screen { inset: calc(var(--frame) + 5px) calc(var(--frame) + 6px); }
   .find { top: 6px; left: 12px; right: 12px; max-width: none; } .find input { flex: 1; } .find button { padding: 9px; }
-  .composer .status { overflow: hidden; text-overflow: ellipsis; }
   #settings { flex-direction: column; } #settings nav { width: auto; display: flex; overflow-x: auto; border: 0; } #settings h2 { display: none; } #settings nav button { width: auto; white-space: nowrap; } .item { flex-direction: column; gap: 6px; }
 }
 @media (max-width: 700px) and (pointer: coarse) {

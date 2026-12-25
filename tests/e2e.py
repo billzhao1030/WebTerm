@@ -1300,6 +1300,11 @@ class Run:
         assert self.p.js(f"{view(name)}.cards.length") == count, "自己跑起来了"
         self.p.key("Enter")
         self.p.wait(f"{last(name)}.innerText.includes('1\\n2')", "多行的也能跑")
+        # 终端很窄的时候，按钮也不能挤到框外面
+        self.p.js(f"{view(name)}.run('sleep 60');true")
+        self.p.wait(f"{last(name)}.dataset.state==='running'", "在跑")
+        assert self.p.js(f"(c=>{{c.style.width='300px';const i=c.querySelector('.info');return i.scrollWidth<=i.clientWidth}})({view(name)}.composer.element)")
+        self.p.js(f"{view(name)}.composer.element.style.width='';{view(name)}.send('\\x03');true")
 
     def t37_load_alert(self):
         self.p.js("""window.load={cpu:5,mem:50,gpu:90,vram:96,disk:80,stopped:null};window.asked=[];window.realFetch??=fetch;

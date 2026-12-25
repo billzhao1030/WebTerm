@@ -1,215 +1,184 @@
-# WebTerm
+<p align="center"><img src="static/icon.svg" width="88" alt=""></p>
+<h1 align="center">WebTerm</h1>
 
-[English](README.md) | 简体中文
+<p align="center">
+  <strong>在任何浏览器或桌面 App 里，用你那台 Linux 的终端。</strong><br>
+  每条命令是一张卡片，关掉窗口，终端照样在跑。<br>
+  合上电脑，拿起手机，接着干。
+</p>
 
-浏览器里的终端，也有 Mac、Windows、Linux 的桌面 App。终端跑在一台 Linux 电脑上，你从别的电脑打开，关掉窗口它也一直在。
+<p align="center">
+  <a href="https://github.com/billzhao1030/WebTerm/releases/latest"><img src="https://img.shields.io/github/v/release/billzhao1030/WebTerm?color=0969da&label=release" alt="最新版本"></a>
+  <a href="https://github.com/billzhao1030/WebTerm/actions/workflows/build.yml"><img src="https://github.com/billzhao1030/WebTerm/actions/workflows/build.yml/badge.svg?branch=main" alt="自动测试"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-3b3978" alt="Python 3.11 以上">
+  <img src="https://img.shields.io/badge/build%20step-none-2d6a4f" alt="没有构建步骤">
+  <img src="https://img.shields.io/badge/app-Mac%20%7C%20Windows%20%7C%20Linux-1f4e79" alt="Mac、Windows、Linux 都有 App">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-444" alt="MIT 许可证"></a>
+</p>
 
-![WebTerm](docs/screenshot.zh-CN.png)
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="https://github.com/billzhao1030/WebTerm/releases/latest">下载 App</a> ·
+  <a href="docs/guide.zh-CN.md">使用手册</a> ·
+  <a href="README.md">English</a>
+</p>
 
-- 每条命令是一张卡片：成功还是失败、跑了多久一眼看到，输出能折叠、能复制。
-- 开很多个，拖着分屏，每个都能起名字。换一台设备打开还是原来的布局。
-- 右边能打开一棵目录树，跟着你的 `cd` 走，点文件就能看内容。把文件拖进网页就能上传。
-- 长命令跑完了，或者 Claude Code、Codex 停下来等你，会提醒你。
-- 占满屏幕的程序（vim、htop、Claude Code）照常用。
-- 字体、字号、粗细、配色、快捷键都能改，中文默认楷体。
-- 界面有中文和英文，默认跟随浏览器，在「设置 → 外观 → 语言」里换。
+<p align="center">
+  <img src="docs/images/main.zh-CN.png" width="960" alt="两个终端并排，每条命令一张卡片，左边是侧栏，右边是目录树">
+</p>
 
-## 装服务器
+---
 
-装在你想远程用的那台 Linux 上。要有 tmux 和 Python 3.11 以上，不用 root，没有构建步骤。
+## 为什么做它
+
+你有一台很强的 Linux，人却常常坐在另一台电脑前。用 SSH 能连上，可是笔记本一合就断，输出混成长长的一片，传个文件、看眼显卡又要换别的工具。
+WebTerm 把这些放进了一个网页。
+
+| 远程干活时 | 用 WebTerm |
+|---|---|
+| 电脑合盖、网络断了 | 程序照样跑，页面自己重连。 |
+| 哪条命令失败了？它的输出从哪开始？ | 一条命令一张卡片，红点绿点、耗时、复制按钮都在上面。 |
+| 跑很久的命令结束了，你不在旁边 | 会提醒你。Claude Code、Codex 停下来等你时也会。 |
+| 想看个文件、改一行、传点东西 | 终端旁边就是目录树，点开就看，当场就改，拖进来就传。 |
+| 显卡还在跑吗？ | 侧栏上就有数字，点一下是完整的监控。 |
+| 从台式机换到笔记本、手机 | 还是那些终端，还是那个布局。 |
+| 机器重启了 | 终端自己回来，名字、文件夹、以前的输出都在。 |
+
+## 长什么样
+
+<table>
+  <tr>
+    <td width="50%" align="center"><strong>一边干活，一边看着机器</strong></td>
+    <td width="50%" align="center"><strong>不离开网页就能改文件</strong></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/monitor.zh-CN.png" alt="终端旁边开着系统监控，有 CPU、内存、显卡、显存、每个核心和网络"></td>
+    <td><img src="docs/images/edit.zh-CN.png" alt="正在编辑一个 Python 文件，右边是目录树"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="74%" align="center"><strong>六种主题，按 Alt+K 调出常用命令</strong></td>
+    <td width="26%" align="center"><strong>手机上</strong></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/dark.zh-CN.png" alt="深色主题，常用命令的菜单打开着"></td>
+    <td align="center"><img src="docs/images/phone.zh-CN.png" width="230" alt="手机上一次看一个终端"></td>
+  </tr>
+</table>
+
+<sub>图里的终端跑在演示文件夹里，机器负载是示例数据。</sub>
+
+## 有什么
+
+**终端**
+
+- **就是真的 bash。** 你的别名、函数、历史都在，vim、htop、ssh、Claude Code 照常用。
+- **分屏、标签、浮动窗口。** 拖到哪边就停在哪边。能起名字、能排顺序，换台设备也找得到。
+- **你自己的 tmux 会话也在。** 它们列在侧栏里，可以接上、改名，也可以不管。
+- **搜索**一个终端的输出，折叠起来的也找得到。
+
+**文件**
+
+- **目录树跟着你的 `cd` 走**，能看、能改、能上传下载、能新建文件夹，删错了能撤销。
+- **改得放心。** 编码和权限不变，别处改过的文件不会被悄悄盖掉。
+
+**心里有数**
+
+- **提醒**：长命令跑完、AI 助手在等你、内存或磁盘快满、显卡忙了很久又停下来。
+- **系统监控**：CPU、内存、显卡、显存、网络最近十分钟的曲线，还有最占资源的进程。
+
+**合你的习惯**
+
+- **六种主题，中英文字体分开选，快捷键全都能改。** 中文默认是楷体。
+- **界面有中文和英文。**
+- **很轻。** 没开网页时，服务器只占一个 CPU 核心的 0.15% 左右、44 MB 内存（在一台 32 线程的台式机上实测）。
+
+## 快速开始
+
+装在你想远程用的那台 Linux 上。要有 `tmux` 和 Python 3.11 以上，不用 root。
 
 ```bash
-git clone https://github.com/billzhao1030/WebTerm.git && cd WebTerm
+git clone https://github.com/billzhao1030/WebTerm.git
+cd WebTerm
 python3 -m pip install aiohttp
-python3 server.py       # 先试试：http://127.0.0.1:8822/
-./autostart.sh on       # 满意了就装成开机自启的服务；off 关掉，status 看状态
+python3 server.py
+# → http://127.0.0.1:8822/
 ```
 
-## 从别的电脑进来
+满意了，就装成开机自启的服务：
 
-能打开这个页面就等于能用你的账号执行任何命令，所以默认只有这台机器自己能连。从外面进来有三条路：
+```bash
+./autostart.sh on       # off 关掉，status 看状态
+```
 
-| | 怎么做 | 打开 |
-|---|---|---|
-| **SSH**（最省事） | 在自己电脑上 `ssh -N -L 8822:127.0.0.1:8822 你@服务器` | `http://127.0.0.1:8822/` |
-| **Tailscale** | tailscaled 以你自己的账号、用户态方式跑（`--tun=userspace-networking`） | `http://服务器的 100.x 地址:8822/` |
-| **局域网** | `./autostart.sh on --lan`，要有 Port Board 管登录，见下 | `https://服务器 IP:8822/` |
+## 从别的电脑打开
 
-系统自带的那种 Tailscale（root 跑的）不行：流量不从本用户的回环进来，会被挡掉，请走 SSH。
+能打开这个页面，就能用你的账号执行命令。所以默认只有这台机器自己能连，从哪里进来由你选。
 
-`--lan` 的登录和证书由另一个项目 Port Board 提供，要放在旁边的 `../portboard/`，它还没有公开。
-没登录会跳到 `https://<IP>:8866/login`，登录完自动回来。证书是自己签的，浏览器第一次会警告。
+**SSH** 到处都能用。在自己电脑上跑这一行，再打开 `http://127.0.0.1:8822/`：
+
+```bash
+ssh -N -L 8822:127.0.0.1:8822 你@服务器
+```
+
+**Tailscale** 不用转发，前提是 `tailscaled` 以你自己的账号、用户态方式跑。打开 `http://服务器的 100.x 地址:8822/` 就行。
+系统自带的那种 Tailscale 会被有意挡掉，请在它上面走 SSH。
+
+手册里写了[每一种进来的办法](docs/guide.zh-CN.md#从别的电脑进来)和[谁能进来](docs/guide.zh-CN.md#谁能进来)。
+
+> [!WARNING]
+> 别把 WebTerm 放到公开的反向代理、`ssh -R` 或 Tailscale Funnel 后面，那等于把终端交给陌生人。
 
 ## 装 App
 
-到 [Releases](https://github.com/billzhao1030/WebTerm/releases/latest) 下载：
+用浏览器就够了。App 多了这些：浏览器占着的快捷键（⌘T、⌘W）、Mac 上的 SF Mono、http 地址也能弹的桌面通知。第一次打开填一次服务器地址。
 
-| 系统 | 文件 | 第一次打开 |
-|---|---|---|
-| Mac（M 系列） | `mac-arm64.dmg` | 系统会拦，因为没有花钱买苹果的签名。先打开一次，再到「系统设置 → 隐私与安全性」最下面点「仍要打开」 |
-| Mac（Intel） | `mac-x64.dmg` | 同上 |
-| Windows | `win-x64.exe`（ARM 电脑用 `win-arm64.exe`） | 弹出蓝色窗口时点「更多信息 → 仍要运行」 |
-| Ubuntu、Debian | `linux-amd64.deb` | `sudo apt install ./WebTerm-*.deb` |
-| 别的 Linux | `linux-x86_64.AppImage` | 加上可执行权限，双击 |
+| 系统 | 到 [Releases](https://github.com/billzhao1030/WebTerm/releases/latest) 下载 |
+|---|---|
+| Mac | M 系列用 `mac-arm64.dmg`，Intel 用 `mac-x64.dmg` |
+| Windows | `win-x64.exe`，ARM 电脑用 `win-arm64.exe` |
+| Ubuntu、Debian | `linux-amd64.deb` |
+| 别的 Linux | `linux-x86_64.AppImage` |
+| 手机、平板 | 用浏览器打开，添加到主屏幕 |
 
-第一次打开会问地址，填服务器的 IP 就行，之后直接进去。App 只是一个窗口，终端都在服务器上。和浏览器比，它多了：
-
-- 浏览器占着的键都能用。Mac 上默认就是 ⌘T 新建、⌘W 关闭、⌘D 分屏、⌘1–9 切换。
-- Mac 上直接用系统「终端」里的 SF Mono，不用另外装。
-- 自签证书信任一次就不再问；证书要是被人换了，会拦下来告诉你。
-- 服务器地址是 http 时也能弹桌面通知。
-
-手机和平板没有安装包，用浏览器打开后「添加到主屏幕」。手机上一次看一个终端：左上角的按钮打开侧栏，底下有一排手机键盘上没有的键（Esc、Tab、Ctrl、方向键）。
-
-## 页面怎么用
-
-- **输入框**：回车运行，Shift+Enter 换行，↑ ↓ 翻历史（先打几个字就只翻以它开头的），Tab 补全命令和文件名，
-  Ctrl+L 清屏。中文输入法正常用。
-- **卡片**：绿点成功，红点失败（写着退出码），灰点是你自己停的。右边是耗时。鼠标移上去有「复制输出」和「再来一次」。
-  超过 40 行会折起来，点一下展开；每条命令最多留 5000 行，每个终端最多留 200 张卡片。
-- **命令在跑的时候**，按键直接发给它（输密码、答 y/n、Ctrl+C），输出实时进卡片。
-- **占满屏幕的程序**（Claude Code、nano、less、htop、ssh）会自动切成传统终端的画面，退出就回到卡片。
-  判断错了的话，右下角「原样显示」可以手动切。
-- **侧栏**：列出全部终端，绿点表示有程序在跑，变淡的是没打开、在后台的，点一下就打开。你自己用命令行开的 tmux 会话在最下面，
-  能接上，关标签不会结束它们。上下拖能换顺序，所有设备看到的一样，Alt+1–9 也跟着这个顺序。侧栏能收成一条窄边，边缘能拖着调宽窄。
-- **文件**：左下角「文件」或者 Alt+E（Mac 的 App 里是 ⌘E）打开右边的目录树。它显示当前终端所在的文件夹，换终端、`cd` 都会跟着走，新建的文件会自己出现。
-  名字以点开头的排在后面，点右上角的眼睛可以不显示。
-  点文件夹展开，点文件看内容（文字和图片）。512 KB 以内的文字能点「编辑」直接改，Ctrl+S 存，编码和权限不变；打开以后别处又改过的话，会先问你。每个文件夹标着里面有几项，双箭头按钮让整棵树再展开一层，看清整体结构；上面的路径能点，往外走。
-  鼠标移上去有「进入」（在终端里 `cd` 过去）和「填入」（把路径填进输入框；正在跑 Claude Code 之类的程序时，直接交给它）。
-- **下载**：右键文件选「下载」，就存到你的电脑上。文件夹会边打包边下载，存成 `.tar.gz`；里面有读不了的文件就算下载失败，不会悄悄少给。
-- **新建文件夹和删除**：在文件栏里右键一个文件或文件夹，或者点它的 ⋯。文件栏上面的按钮在终端所在的文件夹里新建。删除（Delete 键也行）是移到系统的回收站（`~/.local/share/Trash`），几秒内能点「撤销」。回收站不会自动清空，里面的东西还占着空间。
-- **改名**：双击名字（侧栏或标签上），或者按 F2。改的就是 tmux 会话的真名，正在跑的程序不受影响；反过来用 `tmux rename-session` 改，网页也会跟着变。
-  没起名字的终端显示所在的文件夹；几个在同名的文件夹里就带上编号。侧栏第二行是最近一条命令。
-  `.` `:` `$` 和反斜杠 tmux 用不了，会换成下划线，也不能重名。没起名字的终端显示所在的目录名，清空就回到那样。
-- **tmux 会话**：在侧栏的名字上点右键，或者点 ⋯，可以接上（attach）、断开（detach）、改名、删除，还能复制 attach 命令拿去别的终端里用。删除之前会先问。
-- **关闭就是结束**，几秒内可以点「撤销」。里面还有程序在跑时会问：结束它，还是留在后台。
-- **并排**：把标签（或者侧栏里的终端）拖到另一个终端的左、右、上、下边缘再松手，就停在那一边；拖到中间合成一组；按住 **Shift** 拖变成浮动窗口。
-  中间的分隔线能拖着调大小。「排列」菜单一键左右并排、上下并排、铺成网格、合成一组。
-  每组右上角的两个小图标直接在右边、下面新开一个。
-- **搜索**：点终端右上角的放大镜，或者按 Ctrl+Shift+F（Mac 的 App 里是 ⌘F）。从最新的往上找，回车找更早的，Shift+回车找更新的。卡片里折叠起来的输出也找得到；你自己的 tmux 会话用 tmux 自带的搜索，历史都找得到。
-  Claude Code 这种占满整屏的程序，历史在它自己手里，只能找到眼前这一屏。
-- **上传**：把文件拖到终端上，就传到它当前的目录，路径会替你填好；拖到文件栏的某个文件夹上，就传进那个文件夹。不想拖就点文件栏上的上传按钮。从不覆盖已有的文件，重名的 `a.txt` 会变成 `a (1).txt`。文件夹要先打包成一个文件。
-- **提醒**：跑了 10 秒以上的命令结束了，或者 Claude Code、Codex 停下来等你，侧栏上它的名字会标一个橙点，网页标题上写着有几个。人不在这个网页上时还会弹桌面通知，要先在「设置 → 提醒」里允许；浏览器只让 https 或本机地址弹。在那个终端里按过键，所有设备上的提醒就都收回。
-- **系统监控**：侧栏底下的小数字是 CPU、内存、显卡、显存用了多少（只认 NVIDIA 的卡）。点一下打开监控：最近十分钟的曲线、每个核心、网络、磁盘，
-  还有最占 CPU、内存、显存的进程。它和终端一样是一个面板，能拖到终端旁边并排着看。只有监控露在眼前时才每秒采一次；切走以后只剩侧栏的小数字，15 秒换一次；网页都关了，服务器一分钟才记一次。
-- **常用命令**：点终端右上角的星星，或者按 Alt+K，选一条就填进去，回车才运行。卡片上的星星能把那条命令存进来。
-  在「设置 → 常用命令」里起名字、改、排先后，所有设备共用。
-- **电脑重启以后**，终端自己开回来：名字、文件夹、以前的输出都在；你自己 tmux 里的会话、窗口和分格也照原样。
-  程序不会替你重新跑，只把当时那条命令打在提示符后面，Claude Code 会带上 `--continue`。要先装好开机自启。你自己关掉的不会回来。
-- 布局存在服务器上，换一台设备打开还是原来的样子。只有正在用的那个页面会保存布局。
-
-## 设置
-
-左下角「设置」，改了马上生效，每台设备各存各的。
-
-- **外观**：语言（跟随浏览器、简体中文、English）、主题（六种；跟随系统时，白天和晚上各用哪个可以自己选）、强调色、疏密、圆角、侧栏第二行显示什么、侧栏底下要不要显示负载。
-- **字体**：英文和中文分开选，也能自己填这台设备上装了的字体名；字号、粗细、行距、连字。
-- **终端**：新终端开在哪、多少行折叠、撤销留几秒、卡片上显示时间、选中就复制、光标。
-- **文件**：隐藏文件、排序、文件夹排在前面、删除前先问。
-- **提醒**：提醒哪些事、命令跑多久才算、内存显存磁盘快满时说一声、显卡忙了很久又停下来时说一声、响一声（http 网址也能响）。
-- **快捷键**：点一下再按新的组合就改好了，撞了会从原来那个动作拿走。
-- **App**：下载桌面 App；在 App 里能换一台电脑、让窗口总在最前面、开机自动打开（Mac 和 Windows）。还能把一台设备的设置存成公用的，在别的设备上一点就用。
-
-SF Mono 是苹果的，不能随网页发。Mac 的 App 和 Safari 直接能用；别的浏览器要先把它装进系统，见 https://developer.apple.com/fonts/ ，没有时用 JetBrains Mono。
-
-想加东西：主题、字体、快捷键、设置项都是 `static/prefs.js` 里的表，添一行，设置窗口里就多一项。卡片的样子在 `static/style.css`。刷新页面即可，不用重启。
-
-## 复制粘贴
-
-卡片里直接选字，Ctrl+C / Cmd+C 复制；输入框里照常粘贴，多行也行。
-全屏程序的画面里是这样：
-
-| | Mac | Windows / Linux |
-|---|---|---|
-| 复制 | 直接拖选，松手就复制好了 | 直接拖选，松手就复制好了 |
-| 程序自己占了鼠标时 | 按住 Option 拖选，再 Cmd+C | 按住 Shift 拖选，再 Ctrl+C |
-| 粘贴 | Cmd+V | Ctrl+V 或 Ctrl+Shift+V |
-| Claude Code 里换行 | Shift+Enter | Shift+Enter |
-
-Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 里没这个问题）。误关了页面也没事，重新打开就接着用。
-
-## 什么会断，什么不会
-
-| 发生了什么 | 终端 | 页面 |
-|---|---|---|
-| 关浏览器、电脑合盖、断网、重启 WebTerm 服务 | 还在 | 自动重连，或重新打开就回来，卡片也在 |
-| 点标签上的 ×，或者 `exit` | 结束 | 标签关掉 |
-| 这台机器重启 | 照原样重新打开：名字、文件夹、以前的输出都在；正在跑的程序停了 | 布局不变 |
-
-断线期间敲的字不会发出去，也不会攒着，免得重连后突然执行。
+App 没有签名，Mac 和 Windows 第一次打开会拦一下，[这样打开](docs/guide.zh-CN.md#桌面-app)。
 
 ## 怎么做到的
 
 ```
 输入框 → server.py → bash（shell.bash 在提示符和命令前后埋下看不见的记号）
                       ├→ 屏幕：xterm.js 画，全屏程序用
-                      └→ 录像：recorder.py 存成分段文件 → cards.js 按记号切成卡片
+                      └→ 录像：cards.js 按记号切成卡片
 ```
 
-- 让程序一直活着靠的是一份私有的 tmux（`tmux -L webterm`，配置在 `engine.conf`），和你自己的 tmux 互不相干。
-  没有自己重写这一层：重启网页服务时程序不能断，这件事它已经做得很稳。
-- 录像在 `state/log/`，只有本用户能读，每个终端最多约 6 MB，终端结束后删掉。里面有你命令的全部输出。
-- 命令会马上写进 `~/.bash_history`，所有终端的 ↑ 都能翻到。空格开头的不记。
+- **程序靠一份私有的 tmux 活着**，重启网页服务不会断，和你自己的 tmux 互不相干。
+- **服务端是普通的 Python，只依赖 `aiohttp`。** 网页是普通的 JavaScript，不用打包，不用编译。
+- **东西都留在你的机器上。** 没有账号，没有云服务，不收集任何数据。
 
-## 谁能进来
-
-每个请求（包括静态文件）都要过三关：
-
-1. **看从哪个地址进来的。** 局域网地址要登录。系统网卡上的 100.x（root 跑的 Tailscale）直接断开，那可能是别人的 tailnet。
-   127.0.0.1 不用密码，但只认本用户的连接：机器上可能还有别的账号，光绑回环挡不住他们。
-   服务从 `/proc/net/tcp` 查出连接另一头属于哪个 uid，不是自己的就拒绝。
-   SSH 转发和用户态的 tailscaled 都跑在这个账号下，所以能过。
-2. **Host 头**只能是 IP、`localhost`、不带点的机器名或 `*.ts.net`，防 DNS rebinding。
-3. **WebSocket 和所有会改东西的请求**，Origin 必须和 Host 一致，防别的网页偷偷连过来。
-
-从自己 tailnet 进来没有密码，里面的设备都能进，所以别把这台机器分享给别人的 tailnet，也别对它开 Funnel。
-
-**别把 8822 加进反向代理，也别用 `ssh -R` 转发出去。** 用自己账号跑的代理在第 1 关看来就是本人。
-
-## 开机自启
-
-`./autostart.sh on` 写一个 `~/.config/systemd/user/webterm.service` 并启动。想换参数就重新跑一次，比如 `./autostart.sh on --port 9000`。
-日志在 `logs/webterm.log`。unit 里有两处讲究：
-
-- **`KillMode=process`**：如果 tmux server 是网页服务拉起来的，它就在服务的 cgroup 里，
-  默认设置会在重启服务时把所有会话一起杀掉。
-- **PATH 抄的是你跑脚本时的**，这样会话里的 `python3` 和你平时用的是同一个。
-
-## 测试
-
-```bash
-python3 tests/test_server.py    # 服务端，约 20 秒
-python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，十四组并行，约 30 秒（要 pip install websocket-client）
-cd app && npm ci && npm test    # 桌面 App，没有屏幕的机器上用 node test/app.js --headless
+```
+.
+├── server.py          网页服务、终端、文件、谁能进来
+├── recorder.py        录下输出，刷新后卡片还在
+├── revive.py          重启后把终端开回来
+├── shell.bash         提示符和命令前后的记号
+├── sysmon/            系统监控
+├── static/            网页：卡片、文件、设置、主题
+├── app/               桌面 App（Electron）
+└── tests/             服务端、浏览器、App 的测试
 ```
 
-都用临时的 HOME、状态目录和私有 tmux，不碰正在用的终端和命令历史。手动试的时候也请这样隔离：
+## 现在的状态
 
-```bash
-HOME=/tmp/webterm-try python3 server.py --port 8899 --tmux-socket try --outside-socket try-out --state-dir /tmp/webterm-try
-tmux -L try kill-server         # 用完收掉
-```
+WebTerm 还很新，在一台 Ubuntu 上开发，也在上面用着。每次推送都会在 GitHub 上测试，App 也会在 Mac、Windows、Linux 上打包并启动一遍。
+Safari、Firefox、真的手机和真的中文输入法还没有人手动试过，[遇到问题欢迎告诉我](https://github.com/billzhao1030/WebTerm/issues)。
 
-## 打包 App
-
-App 在 `app/`，是一个 Electron 外壳。推一个 `v` 开头的 tag，GitHub Actions 就在三种系统上打包、启动测试，再发到 Releases：
-
-```bash
-cd app && npm version 1.0.1 --no-git-tag-version    # CITATION.cff 和两版 README 里的版本号也改掉，提交
-git tag v1.0.1 && git push origin main v1.0.1
-```
-
-改网页不用重新发 App，它每次打开都是从服务器拿最新的。
-
-## 没验证过的
-
-- 真的中文输入法。只模拟过输入法事件。
-- Safari、Firefox、真的手机。手机版只在 Chrome 里按手机大小试过。
-- Mac 和 Windows 的 App 只在 GitHub 的机器上自动测过，没有真人用过。
+想自己跑测试或打包 App，看[开发](docs/guide.zh-CN.md#开发)。
 
 ## 引用
 
-如果 WebTerm 对你的工作有帮助，可以这样引用（GitHub 页面右边的「Cite this repository」也能直接复制）：
+如果 WebTerm 对你的工作有帮助，可以这样引用：
 
 ```bibtex
 @software{zhao_webterm_2026,
@@ -223,5 +192,5 @@ git tag v1.0.1 && git push origin main v1.0.1
 
 ## 许可证
 
-[MIT](LICENSE)。`static/vendor/` 里是别人的作品，各按各的许可证，文件都放在旁边：xterm.js 和 dockview 是 MIT，
-JetBrains Mono、Fira Code、霞鹜文楷、Maple Mono 是 SIL OFL 1.1。
+[MIT](LICENSE)。WebTerm 用到了 [xterm.js](https://xtermjs.org)、[dockview](https://dockview.dev) 和 [tmux](https://github.com/tmux/tmux)。
+`static/vendor/` 里的文件各按各的许可证：xterm.js 和 dockview 是 MIT，JetBrains Mono、Fira Code、霞鹜文楷、Maple Mono 这几款字体是 SIL OFL 1.1。
