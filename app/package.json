@@ -1,0 +1,85 @@
+{
+  "name": "webterm-app",
+  "productName": "WebTerm",
+  "version": "1.0.0",
+  "description": "WebTerm desktop app: your terminals, running on another computer",
+  "homepage": "https://github.com/billzhao1030/WebTerm",
+  "author": "billzhao1030 <billzhao1030@users.noreply.github.com>",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/lib.test.js && node test/app.js",
+    "dist": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "io.github.billzhao1030.webterm",
+    "artifactName": "WebTerm-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "*.js",
+      "connect.html",
+      "icon.png"
+    ],
+    "electronLanguages": [
+      "en",
+      "en-US",
+      "zh-CN",
+      "zh_CN"
+    ],
+    "icon": "icon.png",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "用来连接你局域网里跑着 WebTerm 的电脑。"
+      }
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "category": "Development",
+      "maintainer": "billzhao1030 <billzhao1030@users.noreply.github.com>",
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

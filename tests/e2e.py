@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""用真的无头 Chrome 走一遍 webterm：鼠标、键盘、中文输入法、拖拽、剪贴板都是真事件。
+
+    python3 tests/e2e.py [--shots 目录]
+
+自己起一个临时服务、两份私有 tmux（tmux -L）和一个临时 HOME，碰不到真实的终端和命令历史。
+页面用 http://webterm:<端口>/ 打开而不是 127.0.0.1：浏览器把 127.0.0.1 当安全来源，
+会放开完整剪贴板接口，那样就测不出「http + Tailscale IP」下复制到底行不行。
+"""
+import argparse, base64, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+
+import websocket
+
+ROOT = Path(__file__).resolve().parents[1]
+SOCK = f"webterm-e2e-{os.getpid()}"
+OUT = SOCK + "-out"  # 扮演用户自己平时用的那份 tmux
+KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9, ""), "F2": (113, ""), "ArrowUp": (38, ""), "ArrowDown": (40, "")}
+ALT, CTRL, SHIFT = 1, 2, 8
+
+
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19)}  # 组内有先后，组间互不相干，并行跑
+
+
+class Page:
+    def __init__(self, url):
+        self.ws = websocket.create_connection(url, timeout=20, suppress_origin=True)
+        self.n, self.events = 0, []
+        for d in ("Page", "Runtime", "Log"):
+            self.cdp(f"{d}.enable")
+
+    def cdp(self, method, **params):
+        self.n += 1
+        self.ws.send(json.dumps({"id": self.n, "method": method, "params": params}))
+        while True:
+            m = json.loads(self.ws.recv())
+            if m.get("id") == self.n:
+                if "error" in m:
+                    raise RuntimeError(f"{method}: {m['error']}")
+                return m["result"]
+            self.events.append(m)
+
+    def js(self, expr):
+        r = self.cdp("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in r:
+            raise RuntimeError(f"{expr}: {r['exceptionDetails']['exception'].get('description')}")
+        return r["result"].get("value")
+
+    def wait(self, expr, what, timeout=8):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = self.js(expr)
+            if v:
+                return v
+            time.sleep(0.03)
+        raise AssertionError(f"等不到：{what}")
+
+    def mouse(self, kind, x, y, **kw):
+        self.cdp("Input.dispatchMouseEvent", type=kind, x=x, y=y, **kw)
+
+    def click(self, sel):
+        self.wait(f"(e=>e&&e.getClientRects().length>0)(document.querySelector({json.dumps(sel)}))", sel)
+        x, y = self.center(sel)
+        self.mouse("mouseMoved", x, y)
+        self.mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+        self.mouse("mouseReleased", x, y, button="left", clickCount=1)
+
+    def rect(self, sel):
+        return self.js(f"(r=>[r.x,r.y,r.width,r.height])(document.querySelector({json.dumps(sel)}).getBoundingClientRect())")
+
+    def center(self, sel):
+        x, y, w, h = self.rect(sel)
+        return x + w / 2, y + h / 2
+
+    def text(self, s):
+        for c in s:
+            self.cdp("Input.dispatchKeyEvent", type="keyDown", key=c, text=c, unmodifiedText=c)
+            self.cdp("Input.dispatchKeyEvent", type="keyUp", key=c)
+
+    def key(self, k, mods=0, commands=()):
+        code, txt = KEYS[k] if k in KEYS else (ord(k.upper()), "")
+        kw = dict(key=k, code=k if k in KEYS else f"Key{k.upper()}", windowsVirtualKeyCode=code, modifiers=mods)
+        self.cdp("Input.dispatchKeyEvent", type="keyDown" if txt else "rawKeyDown", text=txt, commands=list(commands), **kw)
+        self.cdp("Input.dispatchKeyEvent", type="keyUp", **kw)
+
+    def drag(self, x0, y0, x1, y1):
+        """HTML5 拖放由 CDP 截下来再逐步投递；不是 HTML5 拖放（比如终端里选字）就是普通的按住移动。"""
+        self.cdp("Input.setInterceptDrags", enabled=True)
+        seen = len(self.events)
+        self.mouse("mouseMoved", x0, y0)
+        self.mouse("mousePressed", x0, y0, button="left", buttons=1, clickCount=1)
+        for i in range(1, 9):
+            self.mouse("mouseMoved", x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8, button="left", buttons=1)
+            time.sleep(0.03)
+        data = next((e["params"]["data"] for e in self.events[seen:] if e["method"] == "Input.dragIntercepted"), None)
+        if data:
+            for kind in ("dragEnter", "dragOver", "dragOver", "drop"):
+                self.cdp("Input.dispatchDragEvent", type=kind, x=x1, y=y1, data=data)
+                time.sleep(0.12)
+        self.mouse("mouseReleased", x1, y1, button="left", clickCount=1)
+        self.cdp("Input.setInterceptDrags", enabled=False)
+
+
+def tmux(*a, sock=SOCK):
+    return subprocess.run(["tmux", "-L", sock, *a], capture_output=True, text=True).stdout
+
+
+def sessions():
+    return set(tmux("list-sessions", "-F", "#{session_name}").split())
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def term(name):
+    return f'.term[data-session="{name}"]'
+
+
+def state_is(name, st):
+    return f"document.querySelector({json.dumps(term(name))})?.dataset.state==={json.dumps(st)}"
+
+
+def screen(name):
+    return (f"(t=>{{let b=t.buffer.active,o=[];for(let i=0;i<t.rows;i++)o.push(b.getLine(b.viewportY+i)?.translateToString(true)??'');"
+            f"return o.join('\\n')}})(window.webterm.terms.get({json.dumps(name)}))")
+
+
+def shows(name, s):
+    return f"window.webterm.terms.has({json.dumps(name)})&&{screen(name)}.includes({json.dumps(s)})"
+
+
+def view(name):
+    return f"window.webterm.views.get({json.dumps(name)})"
+
+
+def last(name):
+    return f"{view(name)}?.cards.at(-1)?.element"
+
+
+def side(name):
+    return "document.querySelector(" + json.dumps(f'#sessions [data-session="{name}"]') + ")"
+
+
+def mode_is(name, mode):
+    return f"document.querySelector({json.dumps(term(name))})?.dataset.mode==={json.dumps(mode)}"
+
+
+class Run:
+    def __init__(self, shots):
+        self.tmp = Path(tempfile.mkdtemp(prefix="webterm-e2e-"))
+        self.port, self.shots, self.srv, self.fails = free_port(), shots, None, []
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        os.environ["HOME"] = str(self.home)  # 之后起的每个进程都算在内：不带配置的 bash 退出时会把 ~/.bash_history 截到 500 行
+        (self.home / ".bashrc").write_text("HISTCONTROL=ignoreboth\nPS1='\\w\\$ '\nalias ll='ls -la'\n")
+        (self.home / ".profile").write_text(". ~/.bashrc\n")
+        (self.home / ".bash_history").write_text("echo oldest\ngit status\necho newest\n")
+        (self.home / "项目 文件夹").mkdir()
+        (self.home / "notes.txt").write_text("笔记\n")
+        subprocess.run(["git", "init", "-qb", "main", str(self.home / "repo")], check=True)
+        self.start_server()
+        self.chrome = subprocess.Popen(
+            ["google-chrome", "--headless=new", f"--user-data-dir={self.tmp / 'chrome'}", "--remote-debugging-port=0",
+             "--host-resolver-rules=MAP webterm 127.0.0.1", "--password-store=basic", "--no-first-run",
+             "--no-default-browser-check", "--disable-extensions", "--window-size=1440,900", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        f = self.tmp / "chrome/DevToolsActivePort"
+        end = time.time() + 15
+        while not (f.exists() and f.read_text().strip()):
+            assert time.time() < end, "Chrome 没起来"
+            time.sleep(0.05)
+        dev = f.read_text().split()[0]
+        tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{dev}/json"))
+        self.p = Page(next(t for t in tabs if t["type"] == "page")["webSocketDebuggerUrl"])
+        self.p.cdp("Emulation.setFocusEmulationEnabled", enabled=True)
+
+    def start_server(self):
+        self.srv = subprocess.Popen(
+            [sys.executable, str(ROOT / "server.py"), "--port", str(self.port), "--tmux-socket", SOCK, "--outside-socket", OUT,
+             "--state-dir", str(self.tmp / "state")], env={**os.environ, "HOME": str(self.home)}, cwd=self.home, stdout=open(self.tmp / "server.log", "a"), stderr=subprocess.STDOUT)
+        end = time.time() + 8
+        while True:
+            try:
+                return socket.create_connection(("127.0.0.1", self.port), 0.2).close()
+            except OSError:
+                assert time.time() < end and self.srv.poll() is None, (self.tmp / "server.log").read_text()
+                time.sleep(0.05)
+
+    def stop_server(self):
+        self.srv.terminate()
+        self.srv.wait(8)
+
+    def open(self):
+        self.p.cdp("Page.navigate", url=f"http://webterm:{self.port}/")
+        self.p.wait("location.host.startsWith('webterm')&&document.readyState==='complete'&&!!window.webterm", "页面加载")
+
+    def close(self):
+        for fn in (lambda: os.killpg(self.chrome.pid, signal.SIGTERM), lambda: self.chrome.wait(8), self.stop_server):
+            try:
+                fn()
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        for sock in (SOCK, OUT):
+            tmux("kill-server", sock=sock)
+            Path(f"/tmp/tmux-{os.getuid()}/{sock}").unlink(missing_ok=True)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def shot(self, name):
+        if self.shots:
+            self.shots.mkdir(parents=True, exist_ok=True)
+            (self.shots / f"{name}.png").write_bytes(base64.b64decode(self.p.cdp("Page.captureScreenshot")["data"]))
+
+    def new(self):
+        before = sessions()
+        self.p.click("#new")
+        end = time.time() + 8
+        while not (added := sessions() - before):
+            assert time.time() < end, "点了新建，没有新终端"
+            time.sleep(0.03)
+        return self.ready(added.pop())
+
+    def ready(self, name):
+        self.p.wait(state_is(name, "open"), f"{name} 连上")
+        self.p.wait(mode_is(name, "idle") + f"&&{view(name)}.live&&{view(name)}.phase==='typing'", f"{name} 可以输入")
+        return name
+
+    def type(self, name, line):
+        self.p.click(term(name) + " textarea[aria-label=命令]")
+        self.p.text(line)
+        self.p.key("Enter")
+
+    def cmd(self, name, line, expect, state="ok"):
+        """在输入框里打一条命令，等它的卡片结束，输出要正好是 expect（None 不管）。"""
+        n = self.p.js(f"{view(name)}.cards.length")
+        self.type(name, line)
+        self.p.wait(f"{view(name)}.cards.length>{n}&&{last(name)}?.dataset.state!=='running'", f"「{line}」跑完")
+        time.sleep(0.08)
+        got = self.p.js(f"{last(name)}.querySelector('.output').innerText")
+        if expect is not None:
+            assert got.strip() == expect, f"「{line}」的输出是 {got!r}"
+        now = self.p.js(f"{last(name)}.dataset.state")
+        assert now == state, f"「{line}」的状态是 {now}"
+        title = self.p.js(f"{last(name)}.querySelector('.command').textContent")
+        assert title == line, f"卡片上的命令是 {title!r}，打的是 {line!r}"
+        return got
+
+    def focused_input(self, name):
+        return self.p.js(f"document.activeElement==={view(name)}.composer.input")
+
+    def value(self, name):
+        return self.p.js(f"{view(name)}.composer.input.value")
+
+    def clear_input(self, name):
+        self.p.js(f"{view(name)}.composer.set('')")
+
+    def close_tab(self, name):
+        x, y = self.p.js(f"(r=>[r.x+r.width/2,r.y+r.height/2])(window.webterm.dock().panels.find(p=>p.view.content==={view(name)})"
+                         f".view.tab.element.querySelector('button').getBoundingClientRect())")
+        self.p.mouse("mouseMoved", x, y)
+        self.p.mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+        self.p.mouse("mouseReleased", x, y, button="left", clickCount=1)
+
+    def until(self, check, what, timeout=8):
+        end = time.time() + timeout
+        while not check():
+            assert time.time() < end, f"等不到：{what}"
+            time.sleep(0.05)
+
+    # ---- 场景，按顺序跑，后面的接着前面的状态 ----
+
+    def t01_first_visit_and_cards(self):
+        assert self.p.js("isSecureContext") is False, "这个来源不该是安全上下文，否则剪贴板测了等于没测"
+        assert self.focused_input(self.a), "打开就该能直接打字"
+        self.cmd(self.a, "echo hi-$((6*7))", "hi-42")
+        self.cmd(self.a, "ls /nope-xyz", None, "failed")
+        assert "退出码 2" in self.p.js(f"{last(self.a)}.querySelector('.meta').textContent")
+        self.cmd(self.a, "printf '\\e[31m红\\e[0m 1%%\\r\\e[31m红\\e[0m 99%%\\n'", "红 99%")
+        self.cmd(self.a, "echo hi-$((6*7))", "hi-42")
+        self.cmd(self.a, "echo hi-$((6*7))", "hi-42")  # 重复的命令历史里不记，名字要从回显里读
+        self.type(self.a, " echo secret")
+        self.p.wait(f"{last(self.a)}.querySelector('.command').textContent==='echo secret'", "空格开头的命令不进历史，也要显示对")
+        assert "secret" not in (self.home / ".bash_history").read_text()
+        self.cmd(self.a, "seq 200", None)
+        assert self.p.js(f"{last(self.a)}.querySelectorAll('.line').length") == 24, "长输出没折叠"
+        self.p.js(f"{last(self.a)}.querySelector('.fold').click()")
+        assert self.p.js(f"{last(self.a)}.querySelectorAll('.line').length") == 200, "展开后行数不对"
+        self.p.js(f"{view(self.a)}.deck.scrollTop=0")
+        time.sleep(0.1)
+        self.cmd(self.a, "echo bottom", "bottom")
+        assert self.p.js(f"{view(self.a)}.atEnd()"), "运行命令后要回到最底下"
+
+    def t02_chinese_ime_and_multiline(self):
+        self.p.click(term(self.a) + " textarea[aria-label=命令]")
+        self.p.text("echo ")
+        self.p.cdp("Input.imeSetComposition", text="ni hao", selectionStart=6, selectionEnd=6)
+        self.p.cdp("Input.insertText", text="你好终端")
+        assert self.value(self.a) == "echo 你好终端", self.value(self.a)
+        self.p.key("Enter")
+        self.p.wait(f"{last(self.a)}.querySelector('.output').innerText.trim()==='你好终端'", "中文输出")
+        self.p.js(f"{view(self.a)}.composer.set('for i in 一 二; do\\n\\techo $i\\ndone')")
+        self.p.key("Enter")
+        self.p.wait(f"{last(self.a)}.querySelector('.output').innerText.trim()==='一\\n二'", "多行命令")
+
+    def t03_history_and_completion(self):
+        self.p.click(term(self.a) + " textarea[aria-label=命令]")
+        self.p.text("git")
+        self.p.key("ArrowUp")
+        self.until(lambda: self.value(self.a) == "git status", "↑ 找到以 git 开头的历史")
+        self.p.key("ArrowDown")
+        self.until(lambda: self.value(self.a) == "git", "↓ 回到原来打的字")
+        self.clear_input(self.a)
+        self.p.text("cat no")
+        self.p.key("Tab")
+        self.until(lambda: self.value(self.a) == "cat notes.txt ", "Tab 补全文件名")
+        self.clear_input(self.a)
+        self.p.text("cd 项")
+        self.p.key("Tab")
+        self.until(lambda: self.value(self.a) == "cd 项目\\ 文件夹/", "Tab 补全带空格的中文目录")
+        self.p.key("Enter")
+        self.p.wait(f"{view(self.a)}.composer.place.textContent.endsWith('项目 文件夹')", "换目录后显示新目录")
+        self.p.wait(f"{view(self.a)}.panel.title==='项目 文件夹'", "标签页显示目录名")
+        self.cmd(self.a, "cd ~/repo", "")
+        self.p.wait(f"{view(self.a)}.composer.branch.textContent==='main'", "显示 git 分支")
+        self.p.text("sl")
+        self.p.key("Tab")
+        self.p.wait(f"{view(self.a)}.composer.list.hidden===false||{view(self.a)}.composer.input.value.startsWith('sleep')", "命令补全")
+        self.shot("suggest")
+        self.p.key("Escape")
+        self.clear_input(self.a)
+
+    def t04_running_program_gets_keys(self):
+        self.type(self.a, "read -p 'name? ' x; echo got=$x; sleep 30")
+        self.p.wait(mode_is(self.a, "stream"), "切到运行中")
+        self.p.wait(f"{last(self.a)}.innerText.includes('name?')", "看得到程序的提问")
+        self.p.text("abc")
+        self.p.key("Enter")
+        self.p.wait(f"{last(self.a)}.innerText.includes('got=abc')", "按键送到程序里")
+        self.shot("running")
+        self.p.key("c", CTRL)
+        self.p.wait(mode_is(self.a, "idle"), "Ctrl+C 停下")
+        assert self.p.js(f"{last(self.a)}.dataset.state") == "stopped"
+        time.sleep(0.1)
+        assert self.focused_input(self.a), "停下以后焦点要回到输入框"
+
+    def t05_fullscreen_program(self):
+        self.type(self.a, "nano notes2.txt")
+        self.p.wait(mode_is(self.a, "full"), "nano 切到全屏")
+        self.p.text("hello-nano")
+        self.p.wait(shows(self.a, "hello-nano"), "nano 里能打字")
+        self.shot("nano")
+        self.p.key("o", CTRL)
+        self.p.key("Enter")
+        self.p.key("x", CTRL)
+        self.p.wait(mode_is(self.a, "idle"), "退出 nano 回到卡片")
+        self.cmd(self.a, "cat notes2.txt", "hello-nano")
+
+    def t06_drag_tab_to_split(self):
+        self.cmd(self.a, "cd ~/repo", "")
+        self.b = self.new()
+        assert self.p.js(f"{view(self.b)}.cwd").endswith("/repo"), "新终端没有开在当前目录"
+        tab = self.p.js(f"(r=>[r.x+r.width/3,r.y+r.height/2])(window.webterm.dock().getPanel('cards:{self.b}').view.tab.element.getBoundingClientRect())")
+        x, y, w, h = self.p.rect(term(self.b))
+        self.p.drag(*tab, x + w * 0.93, y + h / 2)
+        self.p.wait(f"[{json.dumps(term(self.a))},{json.dumps(term(self.b))}].every(s=>{{let e=document.querySelector(s);"
+                    "return e&&e.getBoundingClientRect().width>200})", "左右两个终端同时可见")
+        ra, rb = self.p.rect(term(self.a)), self.p.rect(term(self.b))
+        assert ra[0] + ra[2] <= rb[0] + 2, f"没有左右分开：{ra} {rb}"
+        time.sleep(0.4)
+        cols = self.p.js(f"{view(self.b)}.term.cols")
+        self.cmd(self.b, "tput cols", str(cols))
+        self.cmd(self.b, "printf 'x%.0s' $(seq $(tput cols))", None)
+        assert self.p.js(f"(l=>l.scrollWidth<=l.clientWidth&&l.getBoundingClientRect().height<40)({last(self.b)}.querySelector('.line'))"), "程序以为放得下的一行，卡片里折行了"
+        self.shot("split")
+
+    def t07_copy_without_https(self):
+        self.cmd(self.a, "echo COPYME_$((1+1))_端", "COPYME_2_端")
+        x, y, w, h = self.p.js(f"(r=>[r.x,r.y,r.width,r.height])({last(self.a)}.querySelector('.line').getBoundingClientRect())")
+        self.p.drag(x + 1, y + h / 2, x + 140, y + h / 2)
+        self.p.key("c", CTRL, ["copy"])
+        self.p.click(term(self.b) + " textarea[aria-label=命令]")
+        self.p.key("v", CTRL, ["paste"])
+        self.until(lambda: self.value(self.b).startswith("COPYME_2_端"), "选中的文字粘到另一个终端")
+        self.clear_input(self.b)
+        self.p.js(f"[...{last(self.a)}.querySelectorAll('button')].find(b=>b.textContent==='复制输出').id='copy-it'")
+        self.p.click("#copy-it")
+        self.p.click(term(self.b) + " textarea[aria-label=命令]")
+        self.p.key("v", CTRL, ["paste"])
+        self.until(lambda: self.value(self.b).strip() == "COPYME_2_端", "「复制输出」")
+        self.clear_input(self.b)
+
+    def t08_reload_restores_everything(self):
+        time.sleep(0.8)
+        cards = f"[...document.querySelectorAll({json.dumps(term(self.a) + ' .card')})].map(c=>c.dataset.state+c.querySelector('.command').textContent+c.querySelector('.output').textContent.slice(-40)).join('|')"
+        ra, before = self.p.rect(term(self.a)), self.p.js(cards)
+        self.open()
+        for n in (self.a, self.b):
+            self.ready(n)
+        time.sleep(0.2)
+        after = self.p.js(cards)
+        assert before == after, f"刷新后卡片变了：\n{before}\n{after}"
+        assert all(abs(p - q) < 3 for p, q in zip(ra, self.p.rect(term(self.a)))), "布局变了"
+
+    def t09_flood_then_ctrl_c(self):
+        self.type(self.b, "yes flooding")
+        self.p.wait(mode_is(self.b, "stream"), "刷屏中")
+        time.sleep(3)
+        t = time.time()
+        self.p.key("c", CTRL)
+        self.p.wait(mode_is(self.b, "idle"), "Ctrl+C 停下刷屏", 8)
+        self.note = f"刷屏时 Ctrl+C 到能再输入 {1000 * (time.time() - t):.0f} ms，录像占 {sum(f.stat().st_size for f in (self.tmp / 'state/log').rglob('*') if f.is_file()) / 1e6:.1f} MB"
+        self.cmd(self.b, "echo alive-$((1+1))", "alive-2")
+
+    def t10_server_restart_reconnects(self):
+        self.type(self.a, "sleep 4; echo survived")
+        self.p.wait(mode_is(self.a, "stream"), "在跑")
+        self.stop_server()
+        self.p.wait(state_is(self.a, "retrying"), "断线后进入重连")
+        self.start_server()
+        self.p.wait(state_is(self.a, "open"), "服务回来后自动连上", 10)
+        self.p.wait(f"{last(self.a)}?.innerText.includes('survived')", "重启服务不影响正在跑的程序", 10)
+        self.cmd(self.a, "echo back-$((1+1))", "back-2")
+
+    def t11_close_means_end(self):
+        c = self.new()
+        self.close_tab(c)
+        self.p.wait(f"!document.querySelector({json.dumps(term(c))})", "标签页关掉")
+        self.p.click("#toast button")
+        self.ready(c)
+        self.close_tab(c)
+        self.until(lambda: c not in sessions(), "关掉几秒后终端结束", 9)
+        d = self.new()
+        self.type(d, "sleep 300")
+        self.p.wait(mode_is(d, "stream"), "在跑")
+        self.close_tab(d)
+        self.p.wait("document.querySelector('dialog.ask')?.open", "有程序在跑，问一句")
+        self.shot("ask")
+        self.p.click("dialog.ask button[value=keep]")
+        self.p.wait(f"!document.querySelector({json.dumps(term(d))})", "标签页关掉")
+        self.p.wait(f"(r=>r?.classList.contains('away')&&r.classList.contains('busy')&&r.innerText.includes('sleep 在跑'))({side(d)})", "侧栏显示它在后台跑着")
+        assert d in sessions(), "选了留在后台却结束了"
+        self.shot("sessions")
+        self.p.click(f'#sessions [data-session="{d}"]')
+        self.p.wait(mode_is(d, "stream"), "从列表里重新打开")
+        self.close_tab(d)
+        self.p.click("dialog.ask button[value=end]")
+        self.until(lambda: d not in sessions(), "选了结束就马上结束")
+
+    def t12_exit_closes_panel(self):
+        d = self.new()
+        self.type(d, "exit")
+        self.p.wait(f"!document.querySelector({json.dumps(term(d))})", "exit 后标签页自己关掉")
+
+    def t13_outside_tmux(self):
+        subprocess.run(["tmux", "-L", OUT, "-f", "/dev/null", "new-session", "-d", "-s", "mine", "bash --norc"], check=True)
+        self.p.click('#sessions [data-session="tmux:mine"]')
+        self.p.wait(state_is("tmux:mine", "open"), "接上用户自己 tmux 里的会话")
+        self.p.click(term("tmux:mine"))
+        self.p.text("echo raw-$((1+1))")
+        self.p.key("Enter")
+        self.p.wait(shows("tmux:mine", "raw-2"), "能用")
+        self.close_tab("tmux:mine")
+        self.p.wait("!document.querySelector('[data-session=\"tmux:mine\"].term')", "标签页关掉")
+        time.sleep(0.5)
+        assert "mine" in tmux("list-sessions", sock=OUT), "关标签页不能结束用户自己 tmux 里的会话"
+
+    def t14_missing_can_be_reopened(self):
+        time.sleep(0.6)  # 布局攒 400 ms 才存
+        cwd = self.p.js(f"{view(self.a)}.cwd")
+        self.p.key("F2")
+        self.p.cdp("Input.insertText", text="重启前的名字")
+        self.p.key("Enter")
+        time.sleep(0.7)
+        self.p.cdp("Page.navigate", url="about:blank")
+        time.sleep(0.3)
+        tmux("kill-server")
+        self.open()
+        self.p.wait(state_is(self.a, "missing"), "像重启过电脑一样，提示终端不在了")
+        self.shot("missing")
+        self.p.js("[...document.querySelectorAll(%s+' .term-overlay button')].find(b=>b.textContent==='重新打开').click()" % json.dumps(term(self.a)))
+        self.ready(self.a)
+        assert self.p.js(f"{view(self.a)}.cwd") == cwd, "没有回到原来的目录"
+        self.p.wait(f"{side(self.a)}?.innerText.includes('重启前的名字')&&{view(self.a)}.panel.title==='重启前的名字'", "名字还在")
+        self.until(lambda: "重启前的名字" in tmux("list-sessions", "-F", "#{@webterm_title}"), "名字也存回去了")
+
+    def t15_look(self):
+        self.cmd(self.a, "clear; printf '\\e[1;34mdir\\e[0m \\e[31m红\\e[0m \\e[32m绿\\e[0m \\e[33m黄\\e[0m \\e[97m亮白\\e[0m \\e[38;2;255;255;255m真白\\e[0m \\e[7m反色\\e[0m\\n'", None)
+        self.cmd(self.a, "printf '│ %s │\\n' '名称     │ 状态  ' 'webterm  │ 在运行'", None)
+        w = self.p.js(f"[...{last(self.a)}.querySelectorAll('.line')].map(l=>{{let r=document.createRange();r.selectNodeContents(l);return r.getBoundingClientRect().width}})")
+        assert abs(w[0] - w[1]) < 1, f"中英文没对齐：{w}"
+        self.cmd(self.a, "ls -la --color=always ~", None)
+        self.cmd(self.a, "git status --bad", None, "failed")
+        assert self.p.js("[...document.fonts].some(f=>f.family.includes('WebTerm Kai')&&f.status==='loaded')"), "楷体没加载"
+        self.p.click("#settings-btn")
+        self.shot("settings-look")
+        self.p.click("#settings [data-page=font]")
+        self.shot("settings-font")
+        for latin in ("jetbrains", "fira", "maple", "menlo", "sf"):
+            for cjk in ("hei", "song", "maple", "kai"):
+                self.p.js(f"document.querySelector('[data-set=\"latin={latin}\"]').click()")
+                self.p.js(f"document.querySelector('[data-set=\"cjk={cjk}\"]').click()")
+                self.p.wait("document.fonts.status==='loaded'", "字体下载完")
+                time.sleep(0.12)
+                w = self.p.js(f"{view(self.a)}.cards.map(c=>c.element).filter(e=>e.innerText.includes('在运行')).flatMap(e=>[...e.querySelectorAll('.line')]).map(l=>{{let r=document.createRange();r.selectNodeContents(l);return r.getBoundingClientRect().width}})")
+                assert abs(w[0] - w[1]) < 1, f"{latin}+{cjk} 中英文没对齐：{w}"
+        self.p.click('[data-set="latin=custom"]')
+        self.p.click("[data-set=latinCustom]")
+        self.p.text("No Such Font")
+        self.p.key("Enter")
+        self.p.wait("[...document.querySelectorAll('.missing-font')].some(n=>!n.hidden&&n.textContent.includes('没找到'))", "字体名不对会说")
+        self.p.click('[data-set="latin=jetbrains"]')
+        x, y, w, h = self.p.rect("[data-set=size]")
+        self.p.drag(x + 3, y + h / 2, x + w * 0.6, y + h / 2)
+        size = self.p.js("prefs.size")
+        assert 18 <= size <= 23, size
+        self.p.click('[data-set="weight=400"]')
+        self.p.wait(f"(o=>o.fontSize==={size}&&String(o.fontWeight)==='400')({view(self.a)}.term.options)&&getComputedStyle({last(self.a)}.querySelector('.line')).fontSize==='{size}px'", "字号粗细用上了")
+        self.shot("settings-font-big")
+        self.p.js("document.querySelector('.reset').click()")
+        assert self.p.js("prefs.size") == 13 and self.p.js("prefs.cjk") == "kai", "恢复默认"
+        self.p.click("#settings [data-page=term]")
+        self.p.click('[data-set="fold=20"]')
+        self.shot("settings-term")
+        self.p.click("#settings [data-page=app]")
+        self.shot("settings-app")
+        self.p.click("#settings [data-page=look]")
+        for theme in ("light", "paper", "mint", "dark", "night"):
+            self.p.click(f'[data-set="theme={theme}"]')
+            time.sleep(0.3)
+            self.p.click("#settings .done")
+            self.p.wait("!document.querySelector('#settings').open", "关掉设置")
+            time.sleep(0.1)
+            assert self.focused_input(self.a), "关掉设置后焦点要回到输入框"
+            self.shot(f"look-{theme}")
+            self.p.click("#settings-btn")
+        self.p.key("Escape")
+        self.cmd(self.a, "seq 30", None)
+        assert self.p.js(f"{last(self.a)}.querySelectorAll('.line').length") == 12, "折叠行数没生效"
+        self.open()
+        self.ready(self.a)
+        assert self.p.js("document.documentElement.dataset.theme") == "night" and self.p.js("prefs.fold") == "20", "刷新后设置没记住"
+
+    def t17_rename(self):
+        self.p.js(f"{side(self.a)}.querySelector('.name').id='row-name'")
+        x, y = self.p.center("#row-name")
+        for n in (1, 2):
+            self.p.mouse("mousePressed", x, y, button="left", buttons=1, clickCount=n)
+            self.p.mouse("mouseReleased", x, y, button="left", clickCount=n)
+        self.p.wait("document.activeElement.matches('#sessions input.rename')", "双击侧栏的名字能改")
+        self.p.cdp("Input.insertText", text="训练 日志")
+        time.sleep(4.5)  # 等一次定时刷新，输入框不能被冲掉
+        assert self.p.js("document.activeElement.value") == "训练 日志"
+        self.p.key("Enter")
+        self.p.wait(f"{view(self.a)}.panel.title==='训练 日志'&&{side(self.a)}.innerText.includes('训练 日志')&&document.title.startsWith('训练 日志')", "标签、侧栏、窗口标题都改了")
+        self.until(lambda: "训练 日志" in tmux("list-sessions", "-F", "#{@webterm_title}"), "存到服务器")
+        time.sleep(0.1)
+        assert self.focused_input(self.a), "改完名焦点回到输入框"
+        self.cmd(self.a, "cd /", "")
+        assert self.p.js(f"{view(self.a)}.panel.title") == "训练 日志", "换目录不该改掉自己起的名字"
+        self.p.key("F2")
+        self.p.wait("document.activeElement.matches('input.rename')", "F2 改名")
+        self.p.cdp("Input.insertText", text="不要这个")
+        self.p.key("Escape")
+        self.p.wait(f"{view(self.a)}.panel.title==='训练 日志'", "Esc 放弃")
+        self.p.key("s", ALT)
+        self.p.wait("document.body.classList.contains('rail')", "Alt+S 收起侧栏")
+        self.shot("rail")
+        self.p.key("F2")
+        self.p.wait("document.activeElement.matches('.tab input.rename')", "侧栏收起时在标签上改")
+        self.p.js("document.activeElement.value=''")
+        self.p.key("Enter")
+        self.p.wait(f"{view(self.a)}.panel.title==='/'", "清空就回到目录名")
+        self.p.key("s", ALT)
+        self.cmd(self.a, "cd ~", "")
+
+    def t18_drag_from_side(self):
+        b = self.new()
+        self.p.js(f"window.webterm.dock().getPanel('cards:{b}').api.close()")  # 只关标签，留在后台
+        self.p.wait(f"{side(b)}?.classList.contains('away')", "在后台")
+        x, y, w, h = self.p.rect(term(self.a))
+        self.p.drag(*self.p.center(f'#sessions [data-session="{b}"] .badge'), x + w * 0.95, y + h / 2)
+        self.ready(b)
+        ra, rb = self.p.rect(term(self.a)), self.p.rect(term(b))
+        assert rb[0] >= ra[0] + ra[2] - 2 and rb[2] > 200, f"没停在右边：{ra} {rb}"
+        self.p.drag(*self.p.center(f'#sessions [data-session="{b}"] .badge'), ra[0] + ra[2] / 2, ra[1] + ra[3] * 0.95)
+        self.p.wait(f"(r=>r.y>{ra[1] + 100})({view(b)}.element.getBoundingClientRect())", "已经开着的也能拖，换到下面")
+        self.shot("app")
+
+    def t19_shortcuts(self):
+        n = self.p.js("window.webterm.dock().panels.length")
+        self.p.js(f"{view(self.a)}.panel.setActive()")
+        self.p.key("n", ALT)
+        self.p.wait(f"window.webterm.dock().panels.length==={n + 1}", "Alt+N 新建")
+        c = self.p.js("window.webterm.dock().activePanel.view.content.name")
+        self.ready(c)
+        self.p.cdp("Input.dispatchKeyEvent", type="rawKeyDown", key="1", code="Digit1", windowsVirtualKeyCode=49, modifiers=ALT)
+        self.p.wait(f"window.webterm.dock().activePanel.view.content.name==={json.dumps(self.a)}", "Alt+1 切到第一个")
+        assert self.value(self.a) == "", "快捷键的字漏进输入框了"
+        self.p.click("#settings-btn")
+        self.p.click("#settings [data-page=keys]")
+        self.shot("settings-keys")
+        self.p.click("[data-key=new]")
+        self.p.key("x")
+        assert self.p.js("recording") == "new", "光一个字母不能当快捷键"
+        self.p.key("k", CTRL)
+        self.p.wait("keyFor('new')==='Ctrl+KeyK'", "改成 Ctrl+K")
+        self.p.click("[data-key=close]")
+        self.p.key("k", CTRL)
+        self.p.wait("keyFor('close')==='Ctrl+KeyK'&&keyFor('new')===''", "撞了就从原来那个拿走")
+        self.p.key("Escape")
+        self.p.wait("!document.querySelector('#settings').open", "Esc 关掉设置")
+        self.p.js(f"{view(c)}.panel.setActive()")
+        self.p.key("k", CTRL)
+        self.p.wait(f"!document.querySelector({json.dumps(term(c))})", "新的快捷键管用")
+
+    def t16_arrange(self):
+        self.ready(self.a)
+        while self.p.js("window.webterm.dock().panels.length") < 4:
+            self.new()
+        box = lambda: self.p.js("window.webterm.dock().panels.map(p=>(r=>[r.x,r.y,r.width,r.height])(p.view.content.element.getBoundingClientRect()))")
+        def pick(key):
+            self.p.click("#arrange-btn")
+            if key == "columns":
+                self.shot("arrange-menu")
+            self.p.click(f"#arrange [data-arrange={key}]")
+            time.sleep(0.4)
+            self.shot(f"arrange-{key}")
+            return box()
+        for start in ("tabs", "grid"):  # 从哪种摆法出发，结果都一样
+            pick(start)
+            b = pick("columns")
+            assert max(r[2] for r in b) - min(r[2] for r in b) < 6 and len({round(r[0] / 20) for r in b}) == 4 and len({r[1] for r in b}) == 1, f"左右并排不匀：{b}"
+            b = pick("rows")
+            assert max(r[3] for r in b) - min(r[3] for r in b) < 6 and len({round(r[1] / 20) for r in b}) == 4 and len({r[0] for r in b}) == 1, f"上下并排不匀：{b}"
+            b = pick("grid")
+            assert max(r[2] for r in b) - min(r[2] for r in b) < 6 and max(r[3] for r in b) - min(r[3] for r in b) < 6 and len({(round(r[0] / 20), round(r[1] / 20)) for r in b}) == 4, f"网格不匀：{b}"
+        names = self.p.js("window.webterm.dock().panels.map(p=>p.view.content.name)")
+        self.cmd(names[3], "echo grid-ok", "grid-ok")
+        # 拖到另一个终端的下边缘，变成上下并排
+        pick("tabs")
+        tab = self.p.js(f"(r=>[r.x+r.width/3,r.y+r.height/2])(window.webterm.dock().getPanel('cards:{names[1]}').view.tab.element.getBoundingClientRect())")
+        front = self.p.js("window.webterm.dock().activePanel.view.content.name")
+        x, y, w, h = self.p.rect(term(front))
+        self.p.drag(*tab, x + w / 2, y + h * 0.93)
+        self.p.wait(f"(t=>t&&t.getBoundingClientRect().y>{y + h * 0.3})(document.querySelector({json.dumps(term(names[1]))}))", "拖到下边缘变成上下并排")
+
+    def t99_no_page_errors(self):
+        assert not self.errors, self.errors
+
+    def main(self, group):
+        self.note, self.errors = "", []
+        self.open()
+        self.until(sessions, "第一次来自动给一个终端")
+        self.a = self.ready(sessions().pop())
+        for n in sorted(x for x in dir(self) if x[0] == "t" and x[1:3].isdigit() and int(x[1:3]) in (*GROUPS[group], 99)):
+            t = time.time()
+            try:
+                getattr(self, n)()
+                print(f"ok    {n}  {time.time() - t:.1f}s", flush=True)
+            except Exception as e:
+                self.fails.append(n)
+                self.shot(f"FAIL-{n}")
+                print(f"FAIL  {n}: {type(e).__name__}: {e}", flush=True)
+                if self.stop:
+                    print(self.errors, [e["params"]["exceptionDetails"].get("exception", {}).get("description") for e in self.p.events if e["method"] == "Runtime.exceptionThrown"])
+                    print((self.tmp / "server.log").read_text()[-2000:])
+                    break
+            self.errors += [e["params"]["exceptionDetails"].get("exception", {}).get("description", "?")
+                            for e in self.p.events if e["method"] == "Runtime.exceptionThrown"]
+            self.p.events = []
+        if self.note:
+            print(self.note)
+        return not self.fails
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--shots", type=Path)
+    ap.add_argument("--stop", action="store_true", help="第一个失败就停")
+    ap.add_argument("--group", choices=GROUPS)
+    args = ap.parse_args()
+    if not args.group:
+        runs = [subprocess.Popen([sys.executable, __file__, "--group", g, *sys.argv[1:]]) for g in GROUPS]
+        sys.exit(any([r.wait() for r in runs]))
+    r = Run(args.shots)
+    r.stop = args.stop
+    try:
+        good = r.main(args.group)
+    finally:
+        r.close()
+    sys.exit(0 if good else 1)

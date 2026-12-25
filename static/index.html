@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f3f4f7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>WebTerm</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-512.png">
+<link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials">
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/prefs.js"></script>
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="/static/icon.svg" alt=""><b>WebTerm</b><button id="side-btn"></button></div>
+  <button id="new"><span>新建终端</span><kbd></kbd></button>
+  <nav id="sessions"></nav>
+  <footer>
+    <button id="arrange-btn" title="左右并排、上下并排、网格"><span>排列</span></button>
+    <button id="settings-btn"><span>设置</span></button>
+  </footer>
+  <div id="side-edge"></div>
+</aside>
+<main id="dock"></main>
+<div id="arrange" class="menu" hidden></div>
+<dialog id="settings"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="/static/vendor/xterm.js"></script>
+<script src="/static/vendor/addon-fit.js"></script>
+<script src="/static/vendor/addon-webgl.js"></script>
+<script src="/static/vendor/addon-web-links.js"></script>
+<script src="/static/vendor/addon-unicode11.js"></script>
+<script src="/static/vendor/dockview-core.min.js"></script>
+<script src="/static/term.js"></script>
+<script src="/static/cards.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/settings.js"></script>
+</body>
+</html>

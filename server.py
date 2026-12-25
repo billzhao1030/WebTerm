@@ -1,0 +1,785 @@
+#!/usr/bin/env python3
+"""WebTerm —— 浏览器里的终端。用法和安全说明见 README.md。"""
+
+import argparse
+import asyncio
+import contextlib
+import ctypes
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import socket
+import struct
+import sys
+import termios
+import time
+import weakref
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from aiohttp import WSMsgType, web
+
+ROOT = Path(__file__).resolve().parent
+sys.path.append(str(ROOT.parent / "portboard"))
+try:
+    import sso  # 统一登录，密码和证书都归 Port Board 管。只有 --lan 用得到
+except ImportError:
+    sso = None
+
+NEW_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
+TITLE_MAX = 60
+LAYOUT_MAX = 1024 * 1024
+HEARTBEAT = 20
+
+# 没被浏览器确认的输出超过 PAUSE 就不再读 PTY，降到 RESUME 以下再继续。
+# 否则 `yes` 这种输出会在网络和浏览器里排起长队，Ctrl+C 要等队列放完才看得到效果。
+PAUSE, RESUME = 512 * 1024, 256 * 1024
+
+CLOSE_ENDED, CLOSE_DETACHED, CLOSE_MISSING = 4001, 4002, 4004
+
+OUTSIDE = "tmux:"  # 用户自己那份 tmux 里的会话在接口里带这个前缀；tmux 的会话名不能有冒号，不会撞
+ENGINE = web.AppKey("engine", "Engine")
+STATE_DIR = web.AppKey("state_dir", Path)
+SOCKETS = web.AppKey("sockets", weakref.WeakSet)
+
+# tailscale0 上的 100.x 是别人的 tailnet，那边不给进
+CLOSED_TO = ipaddress.ip_network("100.64.0.0/10")
+
+
+# ---------- 谁能进来 ----------
+
+
+def tcp_owner(table, client, server):
+    """在 /proc/net/tcp 的内容里找 client→server 这条连接，返回客户端 socket 的 uid，没有就 None。"""
+
+    def encode(addr):
+        return f"{socket.inet_aton(addr[0])[::-1].hex()}:{addr[1]:04x}".upper()
+
+    wanted = [encode(client), encode(server)]
+    for line in table.splitlines()[1:]:
+        fields = line.split()
+        if fields[1:3] == wanted:
+            return int(fields[7])
+    return None
+
+
+def parse_host(value):
+    """Host 头 → (小写主机名, 端口或 None)；不像话的返回 (None, None)。"""
+    if re.fullmatch(r"[A-Za-z0-9._:\[\]-]+", value):
+        try:
+            url = urlsplit("//" + value)
+            return url.hostname, url.port
+        except ValueError:
+            pass
+    return None, None
+
+
+def host_allowed(host):
+    """防 DNS rebinding：攻击者的域名总是带点的公网域名，这里只放行不可能是它的名字。"""
+    name, _ = parse_host(host)
+    if not name:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return ("." not in name and ":" not in name) or name.endswith(".ts.net")
+
+
+def same_origin(origin, host):
+    try:
+        url = urlsplit(origin)
+        default = {"http": 80, "https": 443}.get(url.scheme)
+        name, port = parse_host(host)
+        return bool(default and name) and (url.hostname, url.port or default) == (name, port or default)
+    except ValueError:
+        return False
+
+
+def logged_in(request):
+    return sso.valid(request.cookies.get(sso.HTTPS_COOKIE, ""), sso.load()["https_key"])
+
+
+@web.middleware
+async def guard(request, handler):
+    peer = request.get_extra_info("peername")
+    ours = request.get_extra_info("sockname")
+    if not peer or not ours:
+        raise web.HTTPForbidden(text="连接已经断了")
+    local = ipaddress.ip_address(ours[0]).is_loopback
+    if local and tcp_owner(Path("/proc/net/tcp").read_text(), peer, ours) != os.getuid():
+        raise web.HTTPForbidden(text="只接受本用户自己的连接")
+    host = request.headers.get("Host", "")
+    if not host_allowed(host):
+        raise web.HTTPForbidden(text="不认识的 Host")
+    changes_something = request.method not in ("GET", "HEAD") or "Upgrade" in request.headers
+    if changes_something and not same_origin(request.headers.get("Origin", ""), host):
+        raise web.HTTPForbidden(text="Origin 和 Host 对不上")
+    if not local and not logged_in(request):
+        if request.path == "/":
+            back = quote(f"https://{host}/", safe="")
+            raise web.HTTPSeeOther(f"https://{parse_host(host)[0]}:{sso.load()['login_port']}/login?next={back}")
+        raise web.HTTPUnauthorized(text="要先登录")
+    return await handler(request)
+
+
+async def response_headers(request, response):
+    response.headers["X-Frame-Options"] = "DENY"
+    if not request.path.startswith("/static/vendor/"):
+        response.headers["Cache-Control"] = "no-cache"
+
+
+# ---------- 局域网入口 ----------
+
+
+def https_redirect(head):
+    """明文 HTTP 请求的开头 → 跳到同一地址 https 的响应；看不懂就 b""。"""
+    lines = head.decode("latin-1").split("\r\n")
+    path = re.fullmatch(r"(?:GET|HEAD) (/[!-~]*) HTTP/1\.[01]", lines[0])
+    host = next((line[5:].strip() for line in lines[1:] if line.lower().startswith("host:")), "")
+    if not path or not host_allowed(host):
+        return b""
+    return (f"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://{host}{path[1]}\r\n"
+            "Content-Length: 0\r\nConnection: close\r\n\r\n").encode("latin-1")
+
+
+async def lan_connection(conn, handler, context):
+    """TLS 交给 aiohttp；明文 HTTP 只回一个跳转，这样直接敲 IP:端口 也能打开。"""
+    loop = asyncio.get_running_loop()
+    try:
+        if ipaddress.ip_address(conn.getsockname()[0]) not in CLOSED_TO:
+            async with asyncio.timeout(10):
+                ready = loop.create_future()
+                loop.add_reader(conn, lambda: ready.done() or ready.set_result(None))
+                try:
+                    await ready
+                finally:
+                    loop.remove_reader(conn)
+                if conn.recv(1, socket.MSG_PEEK) == b"\x16":  # TLS 握手的第一个字节
+                    await loop.connect_accepted_socket(handler, conn, ssl=context)
+                    return
+                await loop.sock_sendall(conn, https_redirect(await loop.sock_recv(conn, 8192)))
+    except (OSError, TimeoutError):  # ssl.SSLError 也是 OSError
+        pass
+    conn.close()
+
+
+def lan_socket(port):
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    # 和 127.0.0.1 那个同端口并存；内核把连接交给地址更具体的那个，所以回环流量不会到这里
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    sock.setblocking(False)
+    sock.bind(("0.0.0.0", port))
+    sock.listen(128)
+    return sock
+
+
+async def lan_accept(sock, handler, context):
+    tasks = set()
+    while True:
+        try:
+            conn, _ = await asyncio.get_running_loop().sock_accept(sock)
+        except OSError:
+            await asyncio.sleep(0.5)  # 多半是文件描述符用完了
+            continue
+        task = asyncio.create_task(lan_connection(conn, handler, context))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+
+# ---------- tmux ----------
+
+
+class TmuxError(Exception):
+    pass
+
+
+class Tmux:
+    FIELDS = ("session_id", "session_created", "session_attached", "session_windows", "@webterm_log", "@webterm_title",
+              "session_name", "pane_current_command", "pane_current_path")
+    FORMAT = "\t".join("#{%s}" % f for f in FIELDS)
+    NO_SERVER = re.compile(r"no server running|No such file or directory|server exited|lost server")
+
+    def __init__(self, socket_name, *options):
+        # -u：不管继承到什么 locale 都按 UTF-8 走
+        self.argv = ["tmux", "-u", "-L", socket_name, *options]
+        self.env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        self.env["TERM"] = "xterm-256color"
+        self.env.setdefault("LANG", "C.UTF-8")
+
+    async def run(self, *args):
+        proc = await asyncio.create_subprocess_exec(
+            *self.argv, *args, env=self.env,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await proc.communicate()
+        if proc.returncode:
+            raise TmuxError(err.decode(errors="replace").strip())
+        return out.decode(errors="replace")
+
+    async def sessions(self):
+        try:
+            out = await self.run("list-sessions", "-F", self.FORMAT)
+        except TmuxError as e:
+            if self.NO_SERVER.search(str(e)):
+                return []
+            raise
+        rows = (line.split("\t", len(self.FIELDS) - 1) for line in out.splitlines())
+        return [
+            {"id": i, "name": name, "created": int(created), "attached": int(attached), "windows": int(windows),
+             "log": log, "title": title, "command": command, "cwd": cwd}
+            for i, created, attached, windows, log, title, name, command, cwd in rows
+        ]
+
+    async def find(self, name):
+        return next((s for s in await self.sessions() if s["name"] == name), None)
+
+    async def rename(self, name, title):
+        """给会话起个显示用的名字，空的就是不要名字。会话本身的名字不变，别处照常用。"""
+        session = await self.find(name)
+        if session:
+            title = re.sub(r";$", r"\\;", title)  # 参数结尾的分号会被 tmux 当成命令分隔
+            await self.run("set-option", "-t", session["id"], "--", "@webterm_title", title)
+        return bool(session)
+
+    async def kill(self, name):
+        session = await self.find(name)
+        if session:
+            try:
+                await self.run("kill-session", "-t", session["id"])
+            except TmuxError:
+                if await self.find(name):
+                    raise
+
+    def attach_argv(self, session_id):
+        # -E：不然每次从网页接入，会话里的 DISPLAY、SSH_AUTH_SOCK 都会被本服务的环境冲掉
+        return [*self.argv, "attach-session", "-E", "-t", session_id]
+
+
+class Engine:
+    """两份 tmux：own 是 webterm 自己的，用户看不见；outside 是用户平时用的，只能接上和结束。"""
+
+    def __init__(self, own_socket, outside_socket, logs):
+        self.own = Tmux(own_socket, "-f", str(ROOT / "engine.conf"))
+        self.outside = Tmux(outside_socket)
+        self.logs = logs
+
+    def locate(self, address):
+        return (self.outside, address[len(OUTSIDE):]) if address.startswith(OUTSIDE) else (self.own, address)
+
+    async def sessions(self):
+        own, outside = await asyncio.gather(self.own.sessions(), self.outside.sessions())
+        return [{**s, "own": True} for s in own] + [{**s, "name": OUTSIDE + s["name"], "own": False} for s in outside]
+
+    async def create(self, name, cwd):
+        """建好返回 True，重名返回 False。"""
+        log = secrets.token_hex(8)
+        (self.logs / log).mkdir(mode=0o700, parents=True)
+        target = f"={name}:"
+        try:
+            # 一次交给 tmux，录制才赶得上 shell 的第一个字
+            await self.own.run(
+                "new-session", "-d", "-E", "-s", name, "-c", cwd, "-x", "120", "-y", "40",
+                shlex.join(["exec", "bash", "--rcfile", str(ROOT / "shell.bash"), "-i"]),
+                ";", "set-option", "-t", target, "@webterm_log", log,
+                ";", "pipe-pane", "-O", "-t", target,
+                shlex.join(["exec", sys.executable, "-ISE", str(ROOT / "recorder.py"), str(self.logs / log)]))
+        except TmuxError as e:
+            shutil.rmtree(self.logs / log, ignore_errors=True)
+            if "duplicate session" in str(e):
+                return False
+            raise
+        await self.sweep_logs()
+        return True
+
+    async def sweep_logs(self):
+        """终端没了，它的录像也删掉。"""
+        live = {s["log"] for s in await self.own.sessions()}
+        for path in self.logs.glob("*"):
+            with contextlib.suppress(OSError):
+                if path.name not in live and time.time() - path.stat().st_mtime > 60:  # 太新的可能是别的请求正在建
+                    shutil.rmtree(path)
+
+
+# ---------- 录像 ----------
+
+
+class LogTail:
+    """从最近的一段开始读录像，读到头以后等新内容。落后太多就跳到末尾附近，不慢慢追。"""
+
+    REPLAY, BEHIND, RESUME = 1024 * 1024, 1536 * 1024, 256 * 1024
+    LIVE, GAP = "live", "gap"
+    IN_MODIFY, IN_CREATE = 0x2, 0x100
+
+    def __init__(self, directory):
+        self.directory = directory
+        self.segment, self.offset = self._back(self.REPLAY)
+        self.loop, self.changed = asyncio.get_running_loop(), asyncio.Event()
+        libc = ctypes.CDLL(None, use_errno=True)
+        self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if self.fd < 0 or libc.inotify_add_watch(self.fd, os.fsencode(directory), self.IN_MODIFY | self.IN_CREATE) < 0:
+            error = ctypes.get_errno()
+            self.close()
+            raise OSError(error, os.strerror(error))
+        self.loop.add_reader(self.fd, self._wake)
+
+    def _wake(self):
+        with contextlib.suppress(BlockingIOError):
+            os.read(self.fd, 65536)
+        self.changed.set()
+
+    def close(self):
+        if self.fd >= 0:
+            self.loop.remove_reader(self.fd)
+            os.close(self.fd)
+
+    def _sizes(self):
+        sizes = {}
+        for path in sorted(self.directory.iterdir()):
+            with contextlib.suppress(FileNotFoundError):  # 刚好被录制那头轮换掉
+                sizes[int(path.name)] = path.stat().st_size
+        return sizes
+
+    def _back(self, distance):
+        """离末尾 distance 字节的位置。"""
+        sizes = self._sizes()
+        for n in reversed(sizes):
+            if distance <= sizes[n]:
+                return n, sizes[n] - distance
+            distance -= sizes[n]
+        return min(sizes, default=0), 0
+
+    def _behind(self):
+        sizes = self._sizes()
+        return self.segment not in sizes or sum(v for n, v in sizes.items() if n >= self.segment) - self.offset > self.BEHIND
+
+    def _read(self):
+        try:
+            with open(self.directory / f"{self.segment:08d}", "rb") as f:
+                f.seek(self.offset)
+                return f.read(65536)
+        except FileNotFoundError:
+            return b""
+
+    async def items(self):
+        """依次给出 bytes（录像内容）、LIVE（历史放完了，一次）、GAP（中间跳过了一截）。"""
+        live = False
+        while True:
+            self.changed.clear()
+            if live and self._sizes() and self._behind():
+                self.segment, self.offset = self._back(self.RESUME)
+                yield self.GAP
+            following = (self.directory / f"{self.segment + 1:08d}").exists()  # 先看有没有下一段，再读，才不会漏掉这段的结尾
+            if data := self._read():
+                self.offset += len(data)
+                yield data
+            elif following:
+                self.segment, self.offset = self.segment + 1, 0
+            else:
+                if not live:
+                    live = True
+                    yield self.LIVE
+                await self.changed.wait()
+
+
+# ---------- 补全 ----------
+
+BUILTINS = ("alias bg cd command echo eval exec exit export fg hash help history jobs kill popd pushd pwd read set shopt source "
+            "test time type ulimit umask unalias unset wait").split()
+
+
+def history(limit=2000):
+    """最近用过的命令，旧的在前，重复的只留最后一次。"""
+    try:
+        lines = (Path.home() / ".bash_history").read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    lines = [line for line in lines[-20000:] if line.strip() and not re.fullmatch(r"#\d+", line)]
+    return list(dict.fromkeys(reversed(lines)))[:limit][::-1]
+
+
+def complete(text, cwd):
+    """光标前的文字 → (要替换的那一截从哪开始, 候选)。只补命令名和文件名。"""
+    word = re.search(r"(?:\\.|[^\s;|&()<>\"'\\=])*$", text)
+    typed, start = re.sub(r"\\(.)", r"\1", word[0]), word.start()
+    before = re.split(r"[;|&(]", text[:start])[-1].split()
+    if text[:start].count('"') % 2 or text[:start].count("'") % 2:
+        return start, []
+    if "/" not in typed and all(w in ("sudo", "time", "exec", "command", "env", "nohup") or "=" in w for w in before):
+        if not typed:
+            return start, []
+        names = {*BUILTINS}
+        for directory in os.environ.get("PATH", "").split(":"):
+            with contextlib.suppress(OSError):
+                names.update(os.listdir(directory))
+        return start, sorted((n for n in names if n.startswith(typed)), key=lambda n: (len(n), n))[:100]
+    head, slash, prefix = typed.rpartition("/")
+    folder = Path(cwd, os.path.expanduser(head + slash))
+    found = []
+    with contextlib.suppress(OSError):
+        for entry in os.scandir(folder):
+            if entry.name.lower().startswith(prefix.lower()) and (prefix.startswith(".") or not entry.name.startswith(".")):
+                if entry.is_dir():
+                    found.append(entry.name + "/")
+                elif not before or before[0] not in ("cd", "pushd", "rmdir"):
+                    found.append(entry.name)
+    shown = re.sub(r"[^/]*$", "", word[0])  # 目录部分照原样留着，~ 不展开
+    return start, [shown + re.sub(r"([^\w./~+:@%,-])", r"\\\1", name) for name in sorted(found, key=str.lower)[:200]]
+
+
+# ---------- PTY ----------
+
+
+def clamp_size(cols, rows):
+    return max(2, min(cols, 1000)), max(2, min(rows, 500))
+
+
+class Pty:
+    """一个跑在 PTY 里的 tmux 客户端。"""
+
+    @classmethod
+    async def spawn(cls, argv, env, size):
+        self = cls()
+        self.loop = asyncio.get_running_loop()
+        self.pending = bytearray()
+        self.started = False
+        self.fd, slave = os.openpty()
+        try:
+            self.resize(*size)
+            os.set_blocking(self.fd, False)
+            self.proc = await asyncio.create_subprocess_exec(
+                "setsid", "--ctty", *argv, env=env, stdin=slave, stdout=slave, stderr=slave
+            )
+        except BaseException:
+            os.close(self.fd)
+            raise
+        finally:
+            os.close(slave)
+        return self
+
+    def resize(self, cols, rows):
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    async def read(self):
+        """下一段输出；b"" 表示 tmux 客户端走了。"""
+        while True:
+            ready = self.loop.create_future()
+            self.loop.add_reader(self.fd, lambda: ready.done() or ready.set_result(None))
+            try:
+                await ready
+            finally:
+                self.loop.remove_reader(self.fd)
+            try:
+                data = os.read(self.fd, 65536)
+            except BlockingIOError:
+                continue
+            except OSError:
+                return b""
+            self.started = True
+            self._flush()
+            return data
+
+    def write(self, data):
+        self.pending += data
+        self._flush()
+
+    def _flush(self):
+        # tmux 有输出了才说明它已经把 PTY 切成 raw；在那之前写进去的会被行缓冲截断
+        if not self.started:
+            return
+        try:
+            while self.pending:
+                del self.pending[: os.write(self.fd, self.pending[:65536])]
+            self.loop.remove_writer(self.fd)
+        except BlockingIOError:
+            self.loop.add_writer(self.fd, self._flush)
+        except OSError:
+            self.pending.clear()
+            self.loop.remove_writer(self.fd)
+
+    async def close(self):
+        self.loop.remove_writer(self.fd)
+        os.close(self.fd)  # 内核随即给 tmux 客户端发 SIGHUP，会话本身不受影响
+        try:
+            await asyncio.wait_for(self.proc.wait(), 2)
+        except TimeoutError:
+            self.proc.kill()
+            await self.proc.wait()
+
+
+class FlowGate:
+    """记着浏览器还没确认的字节数，太多就关门。"""
+
+    def __init__(self):
+        self.unacked = 0
+        self.open = asyncio.Event()
+        self.open.set()
+
+    def sent(self, n):
+        self.unacked += n
+        if self.unacked > PAUSE:
+            self.open.clear()
+
+    def acked(self, n):
+        self.unacked = max(0, self.unacked - n)
+        if self.unacked < RESUME:
+            self.open.set()
+
+
+# ---------- 接口 ----------
+
+
+def query_int(request, key, default):
+    try:
+        return int(request.query[key])
+    except (KeyError, ValueError):
+        return default
+
+
+async def pump_screen(ws, pty, gate, tmux, session, tag=b""):
+    try:
+        while data := await pty.read():
+            gate.sent(len(data))
+            await ws.send_bytes(tag + data)
+            await gate.open.wait()
+        alive = any(s["id"] == session["id"] for s in await tmux.sessions())
+        code = CLOSE_DETACHED if alive else CLOSE_ENDED
+    except (ConnectionError, TmuxError):
+        code = 1011  # 页面会重连，重连时再弄清会话还在不在
+    await ws.close(code=code)
+
+
+async def pump_log(ws, tail, gate, tag):
+    try:
+        async for item in tail.items():
+            if isinstance(item, str):
+                await ws.send_str(item)
+            else:
+                gate.sent(len(item))
+                await ws.send_bytes(tag + item)
+                await gate.open.wait()
+    except ConnectionError:
+        pass
+    except OSError as e:
+        print(f"读录像出错，让页面重连：{e!r}", file=sys.stderr, flush=True)
+        await ws.close(code=1011)
+
+
+def handle_control(text, pty, gate):
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return
+    match message:
+        case {"type": "resize", "cols": int(cols), "rows": int(rows)}:
+            pty.resize(*clamp_size(cols, rows))
+        case {"type": "ack", "bytes": int(n)} if n > 0:
+            gate.acked(n)
+
+
+async def terminal(request):
+    """接上一个终端。view=cards 时多送一路录像，两路用首字节区分：0 是屏幕，1 是录像。"""
+    engine = request.app[ENGINE]
+    tmux, name = engine.locate(request.query.get("session", ""))
+    session = await tmux.find(name)
+    ws = web.WebSocketResponse(heartbeat=HEARTBEAT, compress=False)
+    await ws.prepare(request)
+    if session is None:
+        await ws.close(code=CLOSE_MISSING)
+        return ws
+
+    cards = request.query.get("view") == "cards" and tmux is engine.own and session["log"]
+    size = clamp_size(query_int(request, "cols", 80), query_int(request, "rows", 24))
+    pty = await Pty.spawn(tmux.attach_argv(session["id"]), tmux.env, size)
+    gate, tail = FlowGate(), None
+    request.app[SOCKETS].add(ws)
+    pumps = []
+    try:
+        pumps.append(asyncio.create_task(pump_screen(ws, pty, gate, tmux, session, b"\0" if cards else b"")))
+        if cards:
+            tail = LogTail(engine.logs / session["log"])
+            pumps.append(asyncio.create_task(pump_log(ws, tail, gate, b"\1")))
+        async for msg in ws:
+            if msg.type == WSMsgType.BINARY:
+                pty.write(msg.data)
+            elif msg.type == WSMsgType.TEXT:
+                handle_control(msg.data, pty, gate)
+    finally:
+        for task in pumps:
+            task.cancel()
+        await asyncio.gather(*pumps, return_exceptions=True)
+        if tail:
+            tail.close()
+        await pty.close()
+    return ws
+
+
+async def close_terminals(app):
+    # 不主动关的话，退出要干等所有长连接超时；页面收到 1001 会自己重连
+    await asyncio.gather(*(ws.close(code=1001) for ws in list(app[SOCKETS])))
+
+
+async def list_sessions(request):
+    return web.json_response(await request.app[ENGINE].sessions())
+
+
+def clean_title(title):
+    return "".join(c for c in title if c.isprintable()).strip()[:TITLE_MAX]
+
+
+async def create_session(request):
+    engine = request.app[ENGINE]
+    try:
+        body = json.loads(await request.read() or b"{}")
+        name, cwd, title = body.get("name"), body.get("cwd"), body.get("title")
+    except (ValueError, AttributeError):
+        raise web.HTTPBadRequest(text="请求体要是 JSON 对象")
+    if not (isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd)):
+        cwd = str(Path.home())
+    if name is None:
+        taken = {s["name"] for s in await engine.own.sessions()}
+        n = 1
+        while f"t{n}" in taken or not await engine.create(f"t{n}", cwd):
+            n += 1
+        name = f"t{n}"
+    elif not isinstance(name, str) or not NEW_NAME.fullmatch(name):
+        raise web.HTTPBadRequest(text="名字只能用字母、数字、下划线和连字符，最多 32 个")
+    elif not await engine.create(name, cwd):
+        raise web.HTTPConflict(text=f"终端 {name} 已经有了")
+    if isinstance(title, str) and title:
+        await engine.own.rename(name, clean_title(title))
+    return web.json_response({"name": name}, status=201)
+
+
+async def rename_session(request):
+    try:
+        title = json.loads(await request.read())["title"]
+    except (ValueError, KeyError, TypeError):
+        title = None
+    if not isinstance(title, str):
+        raise web.HTTPBadRequest(text="要有 title")
+    title = clean_title(title)
+    tmux, name = request.app[ENGINE].locate(request.match_info["name"])
+    if not await tmux.rename(name, title):
+        raise web.HTTPNotFound(text="这个终端不在了")
+    return web.json_response({"title": title})
+
+
+async def kill_session(request):
+    tmux, name = request.app[ENGINE].locate(request.match_info["name"])
+    await tmux.kill(name)
+    return web.Response(status=204)
+
+
+async def get_history(request):
+    return web.json_response(await asyncio.to_thread(history))
+
+
+async def get_completions(request):
+    session = await request.app[ENGINE].own.find(request.query.get("session", ""))
+    cwd = session["cwd"] if session else str(Path.home())
+    start, items = await asyncio.to_thread(complete, request.query.get("text", ""), cwd)
+    return web.json_response({"start": start, "items": items})
+
+
+async def get_layout(request):
+    try:
+        layout = json.loads((request.app[STATE_DIR] / "layout.json").read_bytes())
+    except (OSError, ValueError):
+        layout = None
+    return web.json_response(layout if isinstance(layout, dict) else None)
+
+
+async def put_layout(request):
+    raw = await request.read()
+    try:
+        valid = isinstance(json.loads(raw), dict)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise web.HTTPBadRequest(text="布局要是 JSON 对象")
+    path = request.app[STATE_DIR] / "layout.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(raw)
+    tmp.replace(path)
+    return web.Response(status=204)
+
+
+async def index(request):
+    return web.FileResponse(ROOT / "static" / "index.html")
+
+
+@web.middleware
+async def tmux_errors(request, handler):
+    try:
+        return await handler(request)
+    except TmuxError as e:
+        raise web.HTTPInternalServerError(text=f"tmux 出错：{e}")
+
+
+def make_app(own_socket, outside_socket, state_dir):
+    app = web.Application(middlewares=[guard, tmux_errors], client_max_size=LAYOUT_MAX)
+    app[ENGINE] = Engine(own_socket, outside_socket, state_dir / "log")
+    app[STATE_DIR] = state_dir
+    app[SOCKETS] = weakref.WeakSet()
+    app.on_response_prepare.append(response_headers)
+    app.on_shutdown.append(close_terminals)
+    app.router.add_get("/", index)
+    app.router.add_static("/static", ROOT / "static")
+    app.router.add_get("/api/sessions", list_sessions)
+    app.router.add_post("/api/sessions", create_session)
+    app.router.add_patch("/api/sessions/{name}", rename_session)
+    app.router.add_delete("/api/sessions/{name}", kill_session)
+    app.router.add_get("/api/history", get_history)
+    app.router.add_get("/api/complete", get_completions)
+    app.router.add_get("/api/layout", get_layout)
+    app.router.add_put("/api/layout", put_layout)
+    app.router.add_get("/ws", terminal)
+    return app
+
+
+async def serve(args):
+    args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    runner = web.AppRunner(make_app(args.tmux_socket, args.outside_socket, args.state_dir), access_log=None, shutdown_timeout=3)
+    await runner.setup()
+    loop, stop = asyncio.get_running_loop(), asyncio.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    lan = None
+    try:
+        if args.lan:
+            sso.ensure()
+            context, sock = sso.ssl_context(), lan_socket(args.port)
+            lan = asyncio.create_task(lan_accept(sock, runner.server, context))
+        # tailnet 的流量由本用户的 tailscaled 从回环转进来
+        await web.TCPSite(runner, "127.0.0.1", args.port, reuse_port=args.lan).start()
+        await stop.wait()
+    finally:
+        if lan:
+            lan.cancel()
+            sock.close()
+        await runner.cleanup()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8822)
+    parser.add_argument("--lan", action="store_true", help="同时开放局域网地址（https + Port Board 统一登录）")
+    parser.add_argument("--tmux-socket", default="webterm", help="webterm 自己那份 tmux 的 -L 名字")
+    parser.add_argument("--outside-socket", default="default", help="用户平时用的 tmux 的 -L 名字")
+    parser.add_argument("--state-dir", type=Path, default=ROOT / "state")
+    args = parser.parse_args()
+    if args.lan and not sso:
+        parser.error("--lan 要靠 Port Board 登录，旁边没找到 ../portboard/sso.py。别的进来方式见 README.md")
+    asyncio.run(serve(args))
+
+
+if __name__ == "__main__":
+    main()

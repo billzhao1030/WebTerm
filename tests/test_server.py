@@ -1,0 +1,532 @@
+"""起一个真的 server.py 和一个私有 tmux socket 来测，不碰默认 socket 上的会话。
+
+    python3 tests/test_server.py
+"""
+
+import asyncio
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import unquote
+
+import aiohttp
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+SSO_DIR = tempfile.TemporaryDirectory()
+os.environ["PORTBOARD_SSO"] = SSO_DIR.name + "/sso.json"  # 用自己的密码文件，不碰真的
+TEST_HOME = tempfile.TemporaryDirectory()
+os.environ["HOME"] = TEST_HOME.name  # 起的每个 shell 都会写 ~/.bash_history，别碰真的
+import server  # noqa: E402
+from server import sso  # noqa: E402
+
+TMUX_SOCKET = f"webterm-test-{os.getpid()}"
+OUTSIDE_SOCKET = TMUX_SOCKET + "-out"
+
+
+def tmux(*args, sock=TMUX_SOCKET):
+    return subprocess.run(["tmux", "-L", sock, *args], capture_output=True, text=True)
+
+
+def start_server(state_dir, prelude="pass", args=()):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    code = f"import os, sys; sys.path.insert(0, {str(ROOT)!r}); {prelude}; import server; server.main()"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, "--port", str(port), "--tmux-socket", TMUX_SOCKET, "--outside-socket", OUTSIDE_SOCKET, "--state-dir", state_dir, *args],
+        stdout=subprocess.DEVNULL,
+    )
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port)).close()
+            return proc, port
+        except ConnectionRefusedError:
+            time.sleep(0.05)
+    raise RuntimeError("server 没起来")
+
+
+async def eventually(check, seconds=5):
+    deadline = time.monotonic() + seconds
+    while True:
+        value = await check()
+        if value or time.monotonic() > deadline:
+            return value
+        await asyncio.sleep(0.05)
+
+
+class Terminal:
+    """最小的页面替身：收输出、按需确认。"""
+
+    def __init__(self, ws, ack):
+        self.ws, self.ack, self.output = ws, ack, bytearray()
+        self.received = 0
+        self.task = asyncio.create_task(self._read())
+
+    async def _read(self):
+        async for msg in self.ws:
+            self.output += msg.data
+            self.received += len(msg.data)
+            if self.ack:
+                await self.ws.send_json({"type": "ack", "bytes": len(msg.data)})
+
+    async def type(self, text):
+        await self.ws.send_bytes(text.encode())
+
+    async def expect(self, marker, seconds=5):
+        async def seen():
+            return marker.encode() in self.output
+
+        if not await eventually(seen, seconds):
+            raise AssertionError(f"{seconds} 秒内没等到 {marker!r}，最后的输出：{bytes(self.output[-300:])!r}")
+
+    async def close_code(self):
+        await asyncio.wait_for(self.task, 5)
+        return self.ws.close_code
+
+
+class ServerTest(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.state = Path(cls.tmp.name)
+        cls.proc, cls.port = start_server(cls.tmp.name)
+        cls.host = f"127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(10)
+        for sock in (TMUX_SOCKET, OUTSIDE_SOCKET):
+            tmux("kill-server", sock=sock)
+            # tmux 退出后会留下 socket 文件
+            (Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}" / sock).unlink(missing_ok=True)
+        cls.tmp.cleanup()
+
+    async def asyncSetUp(self):
+        self.http = aiohttp.ClientSession(f"http://{self.host}", headers={"Origin": f"http://{self.host}"})
+        self.addAsyncCleanup(self.http.close)
+
+    async def create(self, **body):
+        async with self.http.post("/api/sessions", json=body) as r:
+            self.assertEqual(r.status, 201, await r.text())
+            return (await r.json())["name"]
+
+    async def sessions(self):
+        async with self.http.get("/api/sessions") as r:
+            self.assertEqual(r.status, 200)
+            return {s["name"]: s for s in await r.json()}
+
+    async def attach(self, name, ack=True, **query):
+        ws = await self.http.ws_connect("/ws", params={"session": name, "cols": 100, "rows": 30, **query})
+        return Terminal(ws, ack)
+
+    async def shell(self, **kwargs):
+        """新会话 + 已接上且 shell 就绪的终端。"""
+        name = await self.create()
+        term = await self.attach(name, **kwargs)
+        await term.type("printf 'rea%s\\n' dy\r")
+        await term.expect("ready")
+        return name, term
+
+    async def command_of(self, name):
+        return (await self.sessions())[name]["command"]
+
+    # ----- 终端 -----
+
+    async def test_echo_keeps_utf8(self):
+        _, term = await self.shell()
+        await term.type("printf '你%s🙂\\n' 好\r")
+        await term.expect("你好🙂")
+
+    async def test_initial_size_and_resize_reach_the_shell(self):
+        name, term = await self.shell()
+        await term.type("stty size\r")
+        await term.expect("30 100")
+        await term.ws.send_json({"type": "resize", "cols": 132, "rows": 43})
+        await asyncio.sleep(0.3)
+        await term.type("stty size\r")
+        await term.expect("43 132")
+
+    async def test_malformed_control_messages_are_ignored(self):
+        _, term = await self.shell()
+        for text in ("不是 json", "[]", "null", '{"type":"resize"}', '{"type":"resize","cols":"a","rows":1}',
+                     '{"type":"ack","bytes":-5}', '{"type":"resize","cols":999999999,"rows":-3}',
+                     '{"type":"resize","cols":100,"rows":30}'):
+            await term.ws.send_str(text)
+        await term.type("printf 'ali%s\\n' ve\r")
+        await term.expect("alive")
+
+    async def test_one_megabyte_input_arrives_intact(self):
+        _, term = await self.shell()
+        line = "webterm 粘贴测试 0123456789 abcdefghijklmnopqrstuvwxyz|"
+        data = (line * (1024 * 1024 // len(line.encode()) + 1)).encode()
+        await term.type(f"stty raw -echo; printf 'g%s' o; head -c {len(data)} | sha256sum; stty sane\r")
+        await term.expect("go")
+        await term.ws.send_bytes(data)
+        async with self.http.get("/api/sessions") as r:  # 大粘贴期间别的请求照样有响应
+            self.assertEqual(r.status, 200)
+        await term.expect(hashlib.sha256(data).hexdigest(), 20)
+
+    async def test_ctrl_c_works_while_output_floods(self):
+        name, term = await self.shell(ack=False)
+        await term.type("yes 0123456789012345678901234567890123456789\r")
+
+        async def stalled():
+            before = term.received
+            await asyncio.sleep(0.3)
+            return term.received == before and before > server.PAUSE
+
+        self.assertTrue(await eventually(stalled, 10), f"没确认也一直在发：{term.received}")
+        self.assertLess(term.received, server.PAUSE + 128 * 1024)
+
+        await term.type("\x03")
+
+        async def back_to_shell():
+            return await self.command_of(name) != "yes"
+
+        self.assertTrue(await eventually(back_to_shell, 2))
+
+        term.ack = True
+        await term.ws.send_json({"type": "ack", "bytes": term.received})
+        await term.type("yes\r")
+        await asyncio.sleep(0.5)
+        await term.type("\x03")
+        await term.type("printf 'sto%s\\n' pped\r")
+        await term.expect("stopped", 2)
+
+    # ----- 断开 -----
+
+    async def test_close_code_when_session_ends(self):
+        _, term = await self.shell()
+        await term.type("exit\r")
+        self.assertEqual(await term.close_code(), 4001)
+
+    async def test_close_code_when_only_detached(self):
+        name, term = await self.shell()
+        tmux("detach-client", "-s", f"={name}")
+        self.assertEqual(await term.close_code(), 4002)
+        self.assertIn(name, await self.sessions())
+
+    async def test_close_code_when_session_is_missing(self):
+        term = await self.attach("nope")
+        self.assertEqual(await term.close_code(), 4004)
+
+    async def test_disconnect_keeps_session_and_leaves_no_client(self):
+        name, term = await self.shell()
+        others = tmux("list-clients", "-t", f"={name}").stdout
+        self.assertEqual(len(others.splitlines()), 1)
+        term.ws._response.connection.transport.abort()  # 像断网一样，不走关闭握手
+
+        async def client_gone():
+            return not tmux("list-clients", "-t", f"={name}").stdout
+
+        self.assertTrue(await eventually(client_gone))
+
+        async def no_children():  # 僵尸也算在内
+            return not Path(f"/proc/{self.proc.pid}/task/{self.proc.pid}/children").read_text().strip()
+
+        self.assertTrue(await eventually(no_children))
+        self.assertIn(name, await self.sessions())
+
+    # ----- 会话 -----
+
+    async def test_create_names(self):
+        self.assertEqual(await self.create(name="work_1"), "work_1")
+        async with self.http.post("/api/sessions", json={"name": "work_1"}) as r:
+            self.assertEqual(r.status, 409)
+        for bad in ("", "a b", "a:b", "x" * 33, 5):
+            async with self.http.post("/api/sessions", json={"name": bad}) as r:
+                self.assertEqual(r.status, 400, bad)
+        first, second = await self.create(), await self.create()
+        self.assertRegex(first, r"^t\d+$")
+        self.assertNotEqual(first, second)
+
+    async def test_odd_existing_names(self):
+        for wanted in ("my proj/x 50% 中.文", "$1", "wor"):
+            tmux("new-session", "-d", "-s", wanted, sock=OUTSIDE_SOCKET)
+            name = wanted.replace(".", "_")  # tmux 自己会换掉点
+            tmux("new-session", "-d", "-s", name + "k", sock=OUTSIDE_SOCKET)  # 前缀相同的另一个会话不能被误伤
+            plain, name = name, server.OUTSIDE + name
+            self.assertIn(name, await self.sessions())
+            term = await self.attach(name)
+            await term.type("tmux display -p 'in=#{session_name}='\r")
+            await term.expect(f"in={plain}=")
+            url = f"http://{self.host}/api/sessions/" + "".join(f"%{b:02X}" for b in name.encode())
+            for _ in range(2):  # 再删一次也是 204
+                async with aiohttp.request("DELETE", aiohttp.client.URL(url, encoded=True),
+                                           headers={"Origin": f"http://{self.host}"}) as r:
+                    self.assertEqual(r.status, 204)
+            self.assertEqual(await term.close_code(), 4001)
+            names = await self.sessions()
+            self.assertNotIn(name, names)
+            self.assertIn(name + "k", names)
+
+    async def test_same_name_inside_and_outside_do_not_mix(self):
+        tmux("new-session", "-d", "-s", "twin", sock=OUTSIDE_SOCKET)
+        await self.create(name="twin")
+        await self.http.delete("/api/sessions/twin")
+        names = await self.sessions()
+        self.assertNotIn("twin", names)
+        self.assertIn("tmux:twin", names)
+
+    async def test_new_terminal_starts_in_given_directory(self):
+        with tempfile.TemporaryDirectory(suffix=" 中文") as cwd:
+            name = await self.create(cwd=cwd)
+
+            async def there():
+                return (await self.sessions())[name]["cwd"] == cwd
+
+            self.assertTrue(await eventually(there))
+        for bad in ("relative", "/nope/nope", 5, None):
+            await self.create(cwd=bad)
+
+    async def test_rename(self):
+        name = await self.create()
+        tmux("new-session", "-d", "-s", "named", sock=OUTSIDE_SOCKET)
+        for address in (name, "tmux:named"):
+            for title in ("训练 #{pid} $(id) 日志", "-t x", "a;", ";", "带\t制表\n换行", "x" * 99, ""):
+                async with self.http.patch(f"/api/sessions/{address}", json={"title": title}) as r:
+                    self.assertEqual(r.status, 200, await r.text())
+                wanted = title.replace("\t", "").replace("\n", "")[:server.TITLE_MAX]
+                self.assertEqual((await self.sessions())[address]["title"], wanted)
+        for body, status in ((b"{}", 400), (b"[]", 400), (b"x", 400), (b'{"title": 5}', 400)):
+            async with self.http.patch(f"/api/sessions/{name}", data=body) as r:
+                self.assertEqual(r.status, status)
+        async with self.http.patch("/api/sessions/nope", json={"title": "x"}) as r:
+            self.assertEqual(r.status, 404)
+
+    # ----- 录像 -----
+
+    async def cards(self, name):
+        ws = await self.http.ws_connect("/ws", params={"session": name, "cols": 100, "rows": 30, "view": "cards"})
+        self.addAsyncCleanup(ws.close)
+        return ws
+
+    async def read_log(self, ws, until, seconds=5):
+        log, notes = bytearray(), []
+        async with asyncio.timeout(seconds):
+            while not until(log, notes):
+                msg = await ws.receive()
+                if isinstance(msg.data, str):
+                    notes.append(msg.data)
+                else:
+                    if msg.data[0] == 1:
+                        log += msg.data[1:]
+                    await ws.send_json({"type": "ack", "bytes": len(msg.data) - 1})
+        return bytes(log), notes
+
+    async def test_log_has_marks_and_replays_the_same(self):
+        name = await self.create()
+        ws = await self.cards(name)
+        await self.read_log(ws, lambda log, notes: b"7337;I" in log)
+        await ws.send_bytes("printf '你%s\\n' 好; false\r".encode())
+        log, _ = await self.read_log(ws, lambda log, notes: b"7337;P;1;" in log)
+        self.assertRegex(log, rb"\x1b\]7337;C;[\d.]+;new;[\w+/=]+\x07")
+        self.assertIn("你好".encode(), log)
+        again, notes = await self.read_log(await self.cards(name), lambda log, notes: "live" in notes)
+        self.assertIn(log.split(b"7337;C;")[1][:40], again)
+        directory = next((self.state / "log").iterdir())
+        self.assertEqual((directory.stat().st_mode & 0o777, next(directory.iterdir()).stat().st_mode & 0o777), (0o700, 0o600))
+
+    async def test_log_survives_flood_without_growing(self):
+        name = await self.create()
+        ws = await self.cards(name)
+        await self.read_log(ws, lambda log, notes: b"7337;I" in log)
+        await ws.send_bytes(b"yes 0123456789 | head -c 30000000; echo do''ne\r")
+        await asyncio.sleep(0.5)
+
+        async def finished():  # 这段时间页面一个字都不确认，像网断断续续时那样
+            return (await self.sessions())[name]["command"] == "bash"
+
+        self.assertTrue(await eventually(finished, 15))
+        _, notes = await self.read_log(ws, lambda log, notes: b"done\r\n" in log[-4000:], 20)
+        self.assertIn("gap", notes)
+        log = (await self.sessions())[name]["log"]
+        size = sum(f.stat().st_size for f in (self.state / "log" / log).iterdir())
+        self.assertLess(size, 7 * 1024 * 1024)
+
+    # ----- 布局 -----
+
+    async def test_layout_round_trip_and_corrupt_file(self):
+        async def get():
+            async with self.http.get("/api/layout") as r:
+                self.assertEqual(r.status, 200)
+                return await r.json()
+
+        self.assertIsNone(await get())
+        layout = {"panels": {"term:中文": {"params": {"session": "中文"}}}}
+        async with self.http.put("/api/layout", json=layout) as r:
+            self.assertEqual(r.status, 204)
+        self.assertEqual(await get(), layout)
+        for body, status in ((b"[1]", 400), (b"{oops", 400), (json.dumps({"x": "y" * server.LAYOUT_MAX}).encode(), 413)):
+            async with self.http.put("/api/layout", data=body) as r:
+                self.assertEqual(r.status, status)
+        self.assertEqual(await get(), layout)
+        (self.state / "layout.json").write_text('{"panels": ')
+        self.assertIsNone(await get())
+
+    # ----- 谁能进来 -----
+
+    async def status(self, method, path, **headers):
+        async with aiohttp.request(method, f"http://{self.host}{path}", headers=headers) as r:
+            return r.status
+
+    async def test_host_and_origin_are_enforced(self):
+        good = f"http://{self.host}"
+        self.assertEqual(await self.status("GET", "/"), 200)
+        self.assertEqual(await self.status("GET", "/", Host="evil.example"), 403)
+        self.assertEqual(await self.status("GET", "/static/app.js", Host="evil.example"), 403)
+        self.assertEqual(await self.status("DELETE", "/api/sessions/none", Origin=good), 204)
+        self.assertEqual(await self.status("DELETE", "/api/sessions/none"), 403)
+        self.assertEqual(await self.status("POST", "/api/sessions", Origin="http://evil.example"), 403)
+        for origin in ({}, {"Origin": "http://evil.example"}, {"Origin": "null"}):
+            async with aiohttp.ClientSession() as http:
+                with self.assertRaises(aiohttp.WSServerHandshakeError) as caught:
+                    await http.ws_connect(f"http://{self.host}/ws?session=x", headers=origin)
+                self.assertEqual(caught.exception.status, 403)
+
+    async def test_headers(self):
+        async with self.http.get("/") as r:
+            self.assertEqual(r.headers["X-Frame-Options"], "DENY")
+            self.assertEqual(r.headers["Cache-Control"], "no-cache")
+
+    async def test_other_users_are_rejected(self):
+        # 变不成别的用户，就反过来让 server 以为自己是别的用户
+        proc, port = start_server(self.tmp.name, "os.getuid = lambda: 4242")
+        try:
+            for path in ("/", "/static/app.js", "/api/sessions", "/ws"):
+                async with aiohttp.request("GET", f"http://127.0.0.1:{port}{path}") as r:
+                    self.assertEqual(r.status, 403, path)
+        finally:
+            proc.terminate()
+            proc.wait(10)
+
+    async def test_unidentifiable_client_is_rejected(self):
+        # 从 IPv6 socket 连过来的不在 /proc/net/tcp 里，查不到主人
+        def request():
+            with socket.create_connection(("::ffff:127.0.0.1", self.port)) as s:
+                s.sendall(f"GET / HTTP/1.1\r\nHost: {self.host}\r\n\r\n".encode())
+                return s.recv(100)
+
+        self.assertIn(b" 403 ", await asyncio.to_thread(request))
+
+
+@unittest.skipUnless(sso, "--lan 要靠 Port Board，旁边没有")
+class LanTest(unittest.IsolatedAsyncioTestCase):
+    """从本机真实的局域网地址连进来，走 https + 统一登录那条路。登录流程本身在 portboard/tests/test_sso.py 里测。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.state = Path(cls.tmp.name)
+        cls.proc, cls.port = start_server(cls.tmp.name, args=["--lan"])
+        cls.host = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0] + f":{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(10)
+        cls.tmp.cleanup()
+
+    async def asyncSetUp(self):
+        self.http = aiohttp.ClientSession(
+            f"https://{self.host}", headers={"Origin": f"https://{self.host}"},
+            connector=aiohttp.TCPConnector(ssl=False), cookie_jar=aiohttp.CookieJar(unsafe=True))
+        self.addAsyncCleanup(self.http.close)
+
+    def signed_in(self):
+        return {"Cookie": f"{sso.HTTPS_COOKIE}={sso.issue(sso.load()['https_key'], 60)}"}
+
+    async def test_nothing_without_login(self):
+        async with self.http.get("/", allow_redirects=False) as r:
+            self.assertEqual(r.status, 303)
+            self.assertIn(f":{sso.load()['login_port']}/login?next=https://", unquote(r.headers["Location"]))
+        for method, path in [("GET", "/api/sessions"), ("POST", "/api/sessions"), ("GET", "/api/layout"), ("DELETE", "/api/sessions/x"),
+                             ("GET", "/static/app.js"), ("GET", "/nope")]:
+            async with self.http.request(method, path) as r:
+                self.assertEqual(r.status, 401, path)
+        with self.assertRaises(aiohttp.WSServerHandshakeError) as caught:
+            await self.http.ws_connect("/ws?session=x")
+        self.assertEqual(caught.exception.status, 401)
+
+    async def test_login_does_not_relax_host_and_origin(self):
+        async with self.http.get("/api/sessions", headers=self.signed_in()) as r:
+            self.assertEqual(r.status, 200)
+        async with self.http.get("/api/sessions", headers={**self.signed_in(), "Host": "evil.example.com"}) as r:
+            self.assertEqual(r.status, 403)
+        with self.assertRaises(aiohttp.WSServerHandshakeError):
+            await self.http.ws_connect("/ws?session=x", headers={**self.signed_in(), "Origin": "https://evil.example.com"})
+
+    async def test_plain_http_only_redirects(self):
+        async with aiohttp.ClientSession() as http:
+            async with http.get(f"http://{self.host}/?a=1", allow_redirects=False) as r:
+                self.assertEqual((r.status, r.headers["Location"]), (307, f"https://{self.host}/?a=1"))
+
+    async def test_loopback_still_needs_no_password(self):
+        async with aiohttp.ClientSession() as http:
+            async with http.get(f"http://127.0.0.1:{self.port}/api/sessions") as r:
+                self.assertEqual(r.status, 200)
+
+    async def test_idle_and_garbage_connections_do_not_block_others(self):
+        address = tuple(self.host.split(":"))
+        idle = [socket.create_connection(address) for _ in range(20)]
+        for i, conn in enumerate(idle[:10]):
+            conn.sendall(b"\x16garbage" if i % 2 else b"\xff\r\n")
+        async with asyncio.timeout(3), self.http.get("/api/sessions", headers=self.signed_in()) as r:
+            self.assertEqual(r.status, 200)
+        for conn in idle:
+            conn.close()
+
+    async def test_other_tailnet_address_is_closed(self):
+        addresses = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()
+        tailnet = next((a for a in addresses if a.startswith("100.")), None)
+        if not tailnet:
+            self.skipTest("这台机器的网卡上没有 tailnet 地址")
+        _, writer = await asyncio.wait_for(asyncio.open_connection(tailnet, self.port), 2)
+        writer.close()
+        async with aiohttp.ClientSession() as http:
+            with self.assertRaises(aiohttp.ClientError):
+                await http.get(f"https://{tailnet}:{self.port}/", ssl=False)
+
+
+class PureTest(unittest.TestCase):
+    def test_https_redirect_ignores_junk(self):
+        for head in (b"", b"\xff\xfe", b"POST / HTTP/1.1\r\nHost: a\r\n\r\n", b"GET / HTTP/1.1\r\n\r\n",
+                     b"GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n"):
+            self.assertEqual(server.https_redirect(head), b"", head)
+
+    def test_tcp_owner(self):
+        table = """\
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:2276 0100007F:C001 01 00000000:00000000 00:00000000 00000000  1000        0 1
+   1: 0100007F:C001 0100007F:2276 01 00000000:00000000 00:00000000 00000000  1001        0 2
+"""
+        ours = ("127.0.0.1", 0x2276)
+        self.assertEqual(server.tcp_owner(table, ("127.0.0.1", 0xC001), ours), 1001)
+        self.assertIsNone(server.tcp_owner(table, ("127.0.0.1", 0xC002), ours))
+
+    def test_host_allowed(self):
+        for host in ("127.0.0.1:8822", "100.100.1.2", "[::1]:8822", "localhost:8822", "mybox:8822", "MyBox.tail1.ts.net"):
+            self.assertTrue(server.host_allowed(host), host)
+        for host in ("", "evil.com", "evil.com:8822", "127.0.0.1.nip.io", "ts.net.evil.com", "evilts.net", "a@b", ":80", "x:notaport"):
+            self.assertFalse(server.host_allowed(host), host)
+
+    def test_same_origin(self):
+        for origin, host in (("http://a:8822", "a:8822"), ("https://a.ts.net", "a.ts.net"), ("https://a.ts.net", "a.ts.net:443"),
+                             ("http://A:80", "a")):
+            self.assertTrue(server.same_origin(origin, host), (origin, host))
+        for origin, host in (("", "a"), ("null", "a"), ("http://a", "a:8822"), ("https://a", "a:80"), ("http://b:8822", "a:8822"),
+                             ("ftp://a", "a"), ("http://a:x", "a")):
+            self.assertFalse(server.same_origin(origin, host), (origin, host))
+
+
+if __name__ == "__main__":
+    unittest.main()

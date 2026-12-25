@@ -1,0 +1,13 @@
+从 npm 包原样拷出来的，除字体外全部 MIT。升级：npm pack <包>@<版本>，解包后换掉对应文件。
+xterm.js, xterm.css   @xterm/xterm 6.0.0
+addon-fit.js          @xterm/addon-fit 0.11.0
+addon-webgl.js        @xterm/addon-webgl 0.19.0
+addon-web-links.js    @xterm/addon-web-links 0.12.0
+addon-unicode11.js    @xterm/addon-unicode11 0.9.0
+dockview-core.min.js  dockview-core 8.11.1（自带样式）
+fonts/                 按 unicode-range 切成小片，页面只下载用到的字。全部 SIL OFL 1.1
+  latin.css            JetBrains Mono 5.x、Fira Code 5.x，取自 @fontsource-variable，只有英文，可变字重
+  kai.css              把下面的霞鹜文楷放大到 115%
+  maple-latin.css      Maple Mono 只要英文的那几片
+  lxgw-wenkai-mono     霞鹜文楷等宽，取自 rune-ui-font 0.2.1（去掉了 light）
+  maple-mono-cn        Maple Mono CN，取自 @chinese-fonts/maple-mono-cn 2.0.0（只要 Regular、SemiBold）

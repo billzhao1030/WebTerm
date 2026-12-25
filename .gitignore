@@ -1,0 +1,9 @@
+# 运行时产物：日志、页面布局（里面有会话名）、命令输出的录像
+logs/
+state/
+__pycache__/
+# 只跟这台机器有关的
+LOCAL.md
+# App 的依赖和打包结果
+app/node_modules/
+app/dist*/
