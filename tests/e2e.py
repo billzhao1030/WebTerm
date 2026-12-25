@@ -465,6 +465,48 @@ class Run:
         self.p.wait("!document.querySelector('[data-session=\"tmux:mine\"].term')", "标签页关掉")
         time.sleep(0.5)
         assert "mine" in tmux("list-sessions", sock=OUT), "关标签页不能结束用户自己 tmux 里的会话"
+        # 右键菜单：接上、改名、断开、删除
+        out = lambda: tmux("list-sessions", "-F", "#{session_name}", sock=OUT).splitlines()
+        def menu(name, act):
+            x, y = self.p.center(f'#sessions [data-session="{name}"]')
+            self.p.mouse("mousePressed", x, y, button="right", buttons=2, clickCount=1)
+            self.p.mouse("mouseReleased", x, y, button="right", clickCount=1)
+            self.p.wait("!document.querySelector('#row-menu').hidden", "右键出菜单")
+            self.shot("row-menu")
+            self.p.click(f"#row-menu [data-menu={act}]")
+        menu("tmux:mine", "open")
+        self.p.wait(state_is("tmux:mine", "open"), "接上")
+        menu("tmux:mine", "rename")
+        self.p.wait("document.activeElement.matches('#sessions input.rename')", "菜单里改名")
+        self.p.cdp("Input.insertText", text="我的 v1.0")
+        self.p.key("Enter")
+        self.p.wait("!!" + side("tmux:我的 v1_0") + "&&!" + side("tmux:mine"), "侧栏换成新名字")
+        assert out() == ["我的 v1_0"], f"tmux 里的真名：{out()}"
+        self.p.click(term("tmux:我的 v1_0"))
+        self.p.text("echo renamed-$((1+1))")
+        self.p.key("Enter")
+        self.p.wait(shows("tmux:我的 v1_0", "renamed-2"), "改名时没断，接着能用")
+        assert "raw-2" in self.p.js(screen("tmux:我的 v1_0")), "还是原来那个"
+        # 两个互换名字
+        subprocess.run(["tmux", "-L", OUT, "new-session", "-d", "-s", "乙", "bash --norc"], check=True)
+        self.p.wait("!!" + side("tmux:乙"), "命令行新开的自己出现")
+        self.p.click('#sessions [data-session="tmux:乙"]')
+        self.p.wait(state_is("tmux:乙", "open"), "两个都接上")
+        time.sleep(0.2)
+        self.p.wait(f"{view('tmux:乙')}.key", "认得编号")
+        for a, b in (("乙", "临时"), ("我的 v1_0", "乙"), ("临时", "我的 v1_0")):
+            tmux("rename-session", "-t", a, b, sock=OUT)
+        self.p.wait(shows("tmux:乙", "renamed-2"), "互换了名字也不会认错")
+        menu("tmux:乙", "detach")
+        self.p.wait("!document.querySelector('[data-session=\"tmux:乙\"].term')", "断开")
+        assert "乙" in out(), "断开不是结束"
+        for name in ("乙", "我的 v1_0"):  # 没接上的、正接着的都能删
+            menu(f"tmux:{name}", "kill")
+            self.p.wait("document.activeElement.closest('dialog.ask')&&document.activeElement.value==='cancel'", "删之前先问，默认是取消")
+            self.shot("ask-delete")
+            self.p.click("dialog.ask button[value=end]")
+            self.until(lambda: name not in out(), "删掉了")
+            self.p.wait(f"!{side('tmux:' + name)}&&!document.querySelector({json.dumps(term('tmux:' + name))})", "页面上也没了")
 
     def t14_missing_can_be_reopened(self):
         time.sleep(0.6)  # 布局攒 400 ms 才存
@@ -472,6 +514,17 @@ class Run:
         self.p.key("F2")
         self.p.cdp("Input.insertText", text="重启前的名字")
         self.p.key("Enter")
+        time.sleep(0.7)
+        self.a = "重启前的名字"
+        self.p.cdp("Page.navigate", url="about:blank")
+        time.sleep(0.3)
+        tmux("rename-session", "-t", self.a, "页面关着时改的")
+        self.a = "页面关着时改的"
+        self.open()
+        self.ready(self.a)
+        tmux("rename-session", "-t", self.a, "重启前的名字")
+        self.a = "重启前的名字"
+        self.p.wait(f"!!{view(self.a)}&&{view(self.a)}.panel.title==={json.dumps(self.a)}", "命令行里改的，开着的页面也跟着变")
         time.sleep(0.7)
         self.p.cdp("Page.navigate", url="about:blank")
         time.sleep(0.3)
@@ -483,7 +536,8 @@ class Run:
         self.ready(self.a)
         assert self.p.js(f"{view(self.a)}.cwd") == cwd, "没有回到原来的目录"
         self.p.wait(f"{side(self.a)}?.innerText.includes('重启前的名字')&&{view(self.a)}.panel.title==='重启前的名字'", "名字还在")
-        self.until(lambda: "重启前的名字" in tmux("list-sessions", "-F", "#{@webterm_title}"), "名字也存回去了")
+        self.a = "重启前的名字"
+        assert self.a in tmux("list-sessions", "-F", "#{session_name}"), "名字也存回去了"
 
     def t15_look(self):
         self.cmd(self.a, "clear; printf '\\e[1;34mdir\\e[0m \\e[31m红\\e[0m \\e[32m绿\\e[0m \\e[33m黄\\e[0m \\e[97m亮白\\e[0m \\e[38;2;255;255;255m真白\\e[0m \\e[7m反色\\e[0m\\n'", None)
@@ -554,8 +608,9 @@ class Run:
         time.sleep(4.5)  # 等一次定时刷新，输入框不能被冲掉
         assert self.p.js("document.activeElement.value") == "训练 日志"
         self.p.key("Enter")
-        self.p.wait(f"{view(self.a)}.panel.title==='训练 日志'&&{side(self.a)}.innerText.includes('训练 日志')&&document.title.startsWith('训练 日志')", "标签、侧栏、窗口标题都改了")
-        self.until(lambda: "训练 日志" in tmux("list-sessions", "-F", "#{@webterm_title}"), "存到服务器")
+        self.a = "训练 日志"
+        self.p.wait(f"{view(self.a)}?.panel.title==='训练 日志'&&{side(self.a)}?.innerText.includes('训练 日志')&&document.title.startsWith('训练 日志')", "标签、侧栏、窗口标题都改了")
+        assert "训练 日志" in tmux("list-sessions", "-F", "#{session_name}").splitlines(), "tmux 里的名字也改了"
         time.sleep(0.1)
         assert self.focused_input(self.a), "改完名焦点回到输入框"
         self.cmd(self.a, "cd /", "")
@@ -572,7 +627,9 @@ class Run:
         self.p.wait("document.activeElement.matches('.tab input.rename')", "侧栏收起时在标签上改")
         self.p.js("document.activeElement.value=''")
         self.p.key("Enter")
-        self.p.wait(f"{view(self.a)}.panel.title==='/'", "清空就回到目录名")
+        self.p.wait("[...window.webterm.views.keys()].includes('t1')", "清空就回到自动的名字")
+        self.a = "t1"
+        self.p.wait(f"{view(self.a)}.panel.title==='/'", "显示目录名")
         self.p.key("s", ALT)
         self.cmd(self.a, "cd ~", "")
 

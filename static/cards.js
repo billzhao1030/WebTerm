@@ -22,6 +22,10 @@ const SHOW_RUNNING_AFTER = 200; // 毫秒。ls 这种一闪而过的不切换界
 const fromBase64 = (text) => new TextDecoder().decode(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
 const shortPath = (path) => path.replace(/^\/home\/[^/]+(?=\/|$)/, '~');
 
+// t1、t2 这种是自动的名字，显示所在的文件夹更有用
+const isAuto = (name) => /^t\d+$/.test(name);
+const ownLabel = (name, cwd) => isAuto(name) ? shortPath(cwd).split('/').at(-1) || '/' : name;
+
 function duration(seconds) {
   if (seconds < 0.1) return '';
   if (seconds < 10) return `${seconds.toFixed(1)} 秒`;
@@ -258,7 +262,7 @@ class CardView extends TermView {
 
   async recreate() {
     try {
-      await api('POST', '/api/sessions', { name: this.name, cwd: this.cwd, title: this.title });
+      await api('POST', '/api/sessions', { name: this.name, cwd: this.cwd });
     } catch (error) {
       if (error.status !== 409) return toastError(error); // 409：别处已经重新开了，直接接上
     }
@@ -440,7 +444,7 @@ class CardView extends TermView {
     this.focus();
   }
 
-  get label() { return this.title || shortPath(this.cwd).split('/').at(-1) || '/'; }
+  get label() { return this.title || ownLabel(this.name, this.cwd); }
   get running() { return this.live && this.card ? this.card.command.trim().split(/\s+/)[0] : ''; }
 
   updateTitle() {

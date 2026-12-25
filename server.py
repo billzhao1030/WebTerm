@@ -9,6 +9,7 @@ import contextlib
 import ctypes
 import fcntl
 import ipaddress
+import itertools
 import json
 import os
 import re
@@ -35,8 +36,7 @@ try:
 except ImportError:
     sso = None
 
-NEW_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}")
-TITLE_MAX = 60
+NAME_MAX = 60
 LAYOUT_MAX = 1024 * 1024
 HEARTBEAT = 20
 
@@ -204,6 +204,18 @@ class TmuxError(Exception):
     pass
 
 
+def clean_name(text):
+    """你敲的字 → tmux 能用的会话名，一个能用的字都没有就 ""。"""
+    text = "".join(c for c in text if c.isprintable())
+    text = re.sub(r"[.:$\\]", "_", text)  # . 和 : 是 tmux 用来分隔窗口和面板的；$ 和 \ 它会自己再加反斜杠
+    return re.sub(r"^[\s=@%+\-!{~^]+", "", text)[:NAME_MAX].strip()  # 这些开头的，在 -t 后面有别的意思
+
+
+def literal(name):
+    """当参数交给 tmux：# 会被当成格式展开（#(…) 还会执行），结尾的分号会被当成命令分隔。"""
+    return re.sub(r";$", r"\\;", name.replace("#", "##"))
+
+
 class Tmux:
     FIELDS = ("session_id", "session_created", "session_attached", "session_windows", "@webterm_log", "@webterm_title",
               "session_name", "pane_current_command", "pane_current_path")
@@ -211,6 +223,7 @@ class Tmux:
     NO_SERVER = re.compile(r"no server running|No such file or directory|server exited|lost server")
 
     def __init__(self, socket_name, *options):
+        self.socket = socket_name
         # -u：不管继承到什么 locale 都按 UTF-8 走
         self.argv = ["tmux", "-u", "-L", socket_name, *options]
         self.env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
@@ -244,13 +257,16 @@ class Tmux:
     async def find(self, name):
         return next((s for s in await self.sessions() if s["name"] == name), None)
 
-    async def rename(self, name, title):
-        """给会话起个显示用的名字，空的就是不要名字。会话本身的名字不变，别处照常用。"""
-        session = await self.find(name)
-        if session:
-            title = re.sub(r";$", r"\\;", title)  # 参数结尾的分号会被 tmux 当成命令分隔
-            await self.run("set-option", "-t", session["id"], "--", "@webterm_title", title)
-        return bool(session)
+    async def rename(self, session, name):
+        """改会话的名字，返回改成了什么；重名返回 None。"""
+        try:
+            await self.run("rename-session", "-t", session["id"], "--", literal(name),
+                           ";", "set-option", "-u", "-t", session["id"], "@webterm_title")  # 旧版另存的显示名，不要了
+        except TmuxError as e:
+            if "duplicate session" in str(e):
+                return None
+            raise
+        return (await self.run("display-message", "-p", "-t", session["id"], "#{session_name}")).rstrip("\n")
 
     async def kill(self, name):
         session = await self.find(name)
@@ -279,7 +295,9 @@ class Engine:
 
     async def sessions(self):
         own, outside = await asyncio.gather(self.own.sessions(), self.outside.sessions())
-        return [{**s, "own": True} for s in own] + [{**s, "name": OUTSIDE + s["name"], "own": False} for s in outside]
+        attach = ["tmux", "attach", "-t"] if self.outside.socket == "default" else ["tmux", "-L", self.outside.socket, "attach", "-t"]
+        return [{**s, "own": True} for s in own] + [
+            {**s, "name": OUTSIDE + s["name"], "own": False, "attach": shlex.join([*attach, s["name"]])} for s in outside]
 
     async def create(self, name, cwd):
         """建好返回 True，重名返回 False。"""
@@ -289,7 +307,7 @@ class Engine:
         try:
             # 一次交给 tmux，录制才赶得上 shell 的第一个字
             await self.own.run(
-                "new-session", "-d", "-E", "-s", name, "-c", cwd, "-x", "120", "-y", "40",
+                "new-session", "-d", "-E", "-s", literal(name), "-c", cwd, "-x", "120", "-y", "40",
                 shlex.join(["exec", "bash", "--rcfile", str(ROOT / "shell.bash"), "-i"]),
                 ";", "set-option", "-t", target, "@webterm_log", log,
                 ";", "pipe-pane", "-O", "-t", target,
@@ -720,46 +738,50 @@ async def list_sessions(request):
     return web.json_response(await request.app[ENGINE].sessions())
 
 
-def clean_title(title):
-    return "".join(c for c in title if c.isprintable()).strip()[:TITLE_MAX]
+async def auto_name(engine, use):
+    """挑一个没人用的 t1、t2…。use(名字) 返回真才算用上了。"""
+    taken = {s["name"] for s in await engine.own.sessions()}
+    for n in itertools.count(1):
+        if f"t{n}" not in taken and await use(f"t{n}"):
+            return f"t{n}"
 
 
 async def create_session(request):
     engine = request.app[ENGINE]
     try:
         body = json.loads(await request.read() or b"{}")
-        name, cwd, title = body.get("name"), body.get("cwd"), body.get("title")
+        name, cwd = body.get("name"), body.get("cwd")
     except (ValueError, AttributeError):
         raise web.HTTPBadRequest(text="请求体要是 JSON 对象")
     if not (isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd)):
         cwd = str(Path.home())
     if name is None:
-        taken = {s["name"] for s in await engine.own.sessions()}
-        n = 1
-        while f"t{n}" in taken or not await engine.create(f"t{n}", cwd):
-            n += 1
-        name = f"t{n}"
-    elif not isinstance(name, str) or not NEW_NAME.fullmatch(name):
-        raise web.HTTPBadRequest(text="名字只能用字母、数字、下划线和连字符，最多 32 个")
+        name = await auto_name(engine, lambda name: engine.create(name, cwd))
+    elif not isinstance(name, str) or not name or clean_name(name) != name:
+        raise web.HTTPBadRequest(text="这个名字 tmux 用不了")
     elif not await engine.create(name, cwd):
         raise web.HTTPConflict(text=f"终端 {name} 已经有了")
-    if isinstance(title, str) and title:
-        await engine.own.rename(name, clean_title(title))
     return web.json_response({"name": name}, status=201)
 
 
 async def rename_session(request):
-    try:
-        title = json.loads(await request.read())["title"]
-    except (ValueError, KeyError, TypeError):
-        title = None
-    if not isinstance(title, str):
-        raise web.HTTPBadRequest(text="要有 title")
-    title = clean_title(title)
-    tmux, name = request.app[ENGINE].locate(request.match_info["name"])
-    if not await tmux.rename(name, title):
+    """名字就是 tmux 会话的名字。自己的终端给空的，就回到自动的名字。"""
+    wanted = await body_of(request, "name", lambda v: isinstance(v, str))
+    engine = request.app[ENGINE]
+    tmux, old = engine.locate(request.match_info["name"])
+    session = await tmux.find(old)
+    if session is None:
         raise web.HTTPNotFound(text="这个终端不在了")
-    return web.json_response({"title": title})
+    name = clean_name(wanted)
+    if name:
+        name = await tmux.rename(session, name)
+        if name is None:
+            raise web.HTTPConflict(text=f"已经有一个叫「{clean_name(wanted)}」的了，换个名字")
+    elif tmux is engine.own and not wanted.strip():
+        name = await auto_name(engine, lambda name: tmux.rename(session, name))
+    else:
+        raise web.HTTPBadRequest(text="这个名字 tmux 用不了，换一个")
+    return web.json_response({"name": name if tmux is engine.own else OUTSIDE + name})
 
 
 async def kill_session(request):
@@ -853,8 +875,8 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_static("/static", ROOT / "static")
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions", create_session)
-    app.router.add_patch("/api/sessions/{name}", rename_session)
-    app.router.add_delete("/api/sessions/{name}", kill_session)
+    app.router.add_patch("/api/sessions/{name:.+}", rename_session)
+    app.router.add_delete("/api/sessions/{name:.+}", kill_session)
     app.router.add_get("/api/history", get_history)
     app.router.add_get("/api/complete", get_completions)
     app.router.add_post("/api/dirs", show_dirs)

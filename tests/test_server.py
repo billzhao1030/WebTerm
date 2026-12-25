@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shlex
 import socket
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import aiohttp
 
@@ -301,7 +302,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.create(name="work_1"), "work_1")
         async with self.http.post("/api/sessions", json={"name": "work_1"}) as r:
             self.assertEqual(r.status, 409)
-        for bad in ("", "a b", "a:b", "x" * 33, 5):
+        for bad in ("", " a", "a:b", "=a", "x" * 61, 5):
             async with self.http.post("/api/sessions", json={"name": bad}) as r:
                 self.assertEqual(r.status, 400, bad)
         first, second = await self.create(), await self.create()
@@ -347,20 +348,58 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         for bad in ("relative", "/nope/nope", 5, None):
             await self.create(cwd=bad)
 
+    async def rename(self, address, name):
+        async with self.http.patch(f"/api/sessions/{quote(address, safe='')}", json={"name": name}) as r:
+            return r.status, (await r.json())["name"] if r.status == 200 else await r.text()
+
     async def test_rename(self):
+        """网页上改的就是 tmux 会话的真名。"""
         name = await self.create()
-        tmux("new-session", "-d", "-s", "named", sock=OUTSIDE_SOCKET)
-        for address in (name, "tmux:named"):
-            for title in ("训练 #{pid} $(id) 日志", "-t x", "a;", ";", "带\t制表\n换行", "x" * 99, ""):
-                async with self.http.patch(f"/api/sessions/{address}", json={"title": title}) as r:
-                    self.assertEqual(r.status, 200, await r.text())
-                wanted = title.replace("\t", "").replace("\n", "")[:server.TITLE_MAX]
-                self.assertEqual((await self.sessions())[address]["title"], wanted)
-        for body, status in ((b"{}", 400), (b"[]", 400), (b"x", 400), (b'{"title": 5}', 400)):
+        for sock, address, prefix in ((TMUX_SOCKET, name, ""), (OUTSIDE_SOCKET, "tmux:named", "tmux:")):
+            if prefix:
+                tmux("new-session", "-d", "-s", "named", sock=sock)
+                tmux("set-option", "-t", "named", "@webterm_title", "旧版起的名字", sock=sock)
+                self.assertEqual((await self.sessions())[address]["title"], "旧版起的名字")
+            key = {k: (await self.sessions())[address][k] for k in ("id", "created")}
+            for typed, wanted in (("训练 日志", "训练 日志"), ("v1.2: 新", "v1_2_ 新"), ("#{pid} #(touch ~/pwned) 50%H", "#{pid} #(touch ~/pwned) 50%H"), ("-t x", "t x"),
+                                  ("=9", "9"), ("a$HOME\\b", "a_HOME_b"), ("a;", "a;"), ("a/b 'c' \"d\" *", "a/b 'c' \"d\" *"), ("带\t制表\n换行", "带制表换行"), ("x" * 99, "x" * server.NAME_MAX)):
+                status, address = await self.rename(address, typed)
+                self.assertEqual((status, address), (200, prefix + wanted))
+                self.assertIn(wanted, tmux("list-sessions", "-F", "#{session_name}", sock=sock).stdout.splitlines())
+                session = (await self.sessions())[address]
+                self.assertEqual({k: session[k] for k in key} | {"title": session["title"]}, key | {"title": ""})
+            tmux("new-session", "-d", "-s", "占了", sock=sock)
+            self.assertEqual((await self.rename(address, "占了"))[0], 409)
+            self.assertEqual((await self.rename(address, "=.:"))[1], prefix + "__" if prefix else "__")
+            address = prefix + "__"
+            self.assertEqual((await self.rename(address, "@-="))[0], 400)
+            if prefix:
+                self.assertEqual((await self.rename(address, " "))[0], 400)
+            else:
+                self.assertRegex((await self.rename(address, " "))[1], r"^t\d+$")
+        self.assertFalse((Path(TEST_HOME.name) / "pwned").exists())
+        for body in (b"{}", b"[]", b"x", b'{"name": 5}'):
             async with self.http.patch(f"/api/sessions/{name}", data=body) as r:
-                self.assertEqual(r.status, status)
-        async with self.http.patch("/api/sessions/nope", json={"title": "x"}) as r:
-            self.assertEqual(r.status, 404)
+                self.assertEqual(r.status, 400)
+        self.assertEqual((await self.rename("nope", "x"))[0], 404)
+
+    async def test_renamed_session_can_be_attached_and_killed(self):
+        address = (await self.rename(await self.create(), "训练 #1/甲"))[1]
+        term = await self.attach(address)
+        await term.type("echo in-$((1+1))\r")
+        await term.expect("in-2")
+        address = (await self.rename(address, "改了 接着用"))[1]
+        await term.type("echo still-$((1+1))\r")
+        await term.expect("still-2")
+        async with self.http.delete(f"/api/sessions/{quote(address, safe='')}") as r:
+            self.assertEqual(r.status, 204)
+        self.assertNotIn(address, await self.sessions())
+        self.assertEqual(await self.create(name="重开 #(x)"), "重开 #(x)")
+
+    async def test_attach_command(self):
+        tmux("new-session", "-d", "-s", "it's 我", sock=OUTSIDE_SOCKET)
+        command = (await self.sessions())["tmux:it's 我"]["attach"]
+        self.assertEqual(shlex.split(command), ["tmux", "-L", OUTSIDE_SOCKET, "attach", "-t", "it's 我"])
 
     # ----- 录像 -----
 

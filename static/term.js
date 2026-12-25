@@ -28,6 +28,7 @@ const ICONS = {
   next: 'M6.5 4.5L10 8l-3.5 3.5',
   down: 'M4.5 6.5L8 10l3.5-3.5',
   none: '',
+  more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   target: 'M8 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3',
   unfold: 'M4.5 3.5L8 7l3.5-3.5M4.5 8.5L8 12l3.5-3.5',
   fold: 'M4.5 7L8 3.5 11.5 7M4.5 12L8 8.5l3.5 3.5',
@@ -186,6 +187,7 @@ class TermView {
     panelsByName.set(this.name, this);
     this.session = params.session;
     this.title = params.title ?? '';
+    this.key = params.key; // 会话的编号，改名也不变
     this.updateTitle();
 
     this.enter('connecting', { dial: false });
@@ -248,7 +250,7 @@ class TermView {
 
   missingButtons() { return []; }
 
-  // 你起的名字；没起就用自动的
+  // title 是旧版另存的显示名，改过一次名就没有了
   get label() { return this.title || this.session; }
 
   updateTitle() { this.panel.setTitle(this.label); }
@@ -256,7 +258,15 @@ class TermView {
   setTitle(title) {
     if (title === this.title) return;
     this.title = title;
-    this.panel.updateParameters({ title }); // 记进布局，电脑重启后重新打开还是这个名字
+    this.panel.updateParameters({ title });
+    this.updateTitle();
+  }
+
+  // 会话改了名（在这里、在别的设备上，或者用命令行），连接照旧，只换称呼
+  setSession(session) {
+    this.session = session;
+    this.name = this.element.dataset.session = this.constructor.address(session);
+    this.panel.updateParameters({ session });
     this.updateTitle();
   }
 

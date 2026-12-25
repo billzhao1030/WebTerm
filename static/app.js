@@ -70,16 +70,19 @@ function replaceDock() {
 const views = () => dock.panels.map((panel) => panel.view.content);
 const focusActive = () => dock.activePanel?.view.content.focus();
 
-// 面板 id 沿用旧布局的写法：自己的是 cards:名字，用户 tmux 里的是 term:名字
-const panelId = (address) => address.startsWith('tmux:') ? `term:${address.slice(5)}` : `cards:${address}`;
+const isOwn = (address) => !address.startsWith('tmux:');
+const bareName = (address) => isOwn(address) ? address : address.slice(5);
+const panelOf = (address) => dock.panels.find(({ view }) => view.content.name === address);
 
 function openSession(address, position, { cwd, title } = {}) {
-  const id = panelId(address);
-  const existing = dock.getPanel(id);
+  const existing = panelOf(address);
   if (existing) existing.api.setActive();
   else {
-    const [component, session] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
-    dock.addPanel({ id, component, title: session, params: { session, cwd, title }, position });
+    const [component, session] = [isOwn(address) ? 'cards' : 'term', bareName(address)];
+    const known = sessions.find((s) => s.name === address);
+    let id = `${component}:${session}`;
+    while (dock.getPanel(id)) id += '+'; // id 建好就不变，原来叫这个的那个可能已经改了名
+    dock.addPanel({ id, component, title: session, params: { session, cwd, title, key: known && keyOf(known) }, position });
   }
   focusActive();
 }
@@ -87,7 +90,7 @@ function openSession(address, position, { cwd, title } = {}) {
 const DIRECTION = { left: 'left', right: 'right', top: 'above', bottom: 'below', center: 'within' };
 
 function placeSession(address, position, group) {
-  const panel = dock.getPanel(panelId(address));
+  const panel = panelOf(address);
   const direction = DIRECTION[position];
   if (!panel) return openSession(address, group ? { referenceGroup: group, direction } : { direction }, sessions.find((s) => s.name === address));
   if (panel.group === group && (position === 'center' || group.panels.length === 1)) return panel.api.setActive();
@@ -156,7 +159,7 @@ async function closeTab(id) {
   const panel = dock.getPanel(id);
   if (!panel) return;
   const { name: address, state } = panel.view.content;
-  if (address.startsWith('tmux:') || state === 'missing') return panel.api.close();
+  if (!isOwn(address) || state === 'missing') return panel.api.close();
   await refreshSessions();
   const session = sessions.find((s) => s.name === address);
   if (session && !SHELLS.has(session.command)) {
@@ -198,7 +201,7 @@ window.addEventListener('pagehide', () => {
 function ask(title, text, choices) {
   return new Promise((resolve) => {
     const dialog = el('dialog', { className: 'ask' }, el('h2', { textContent: title }), el('p', { textContent: text }),
-      el('div', {}, ...choices.map(([value, label, className = '']) => el('button', { textContent: label, className, value, onclick: () => dialog.close(value) }))));
+      el('div', {}, ...choices.map(([value, label, className = '']) => el('button', { textContent: label, className, value, autofocus: value === 'cancel', onclick: () => dialog.close(value) }))));
     dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue || 'cancel'); };
     document.body.append(dialog);
     dialog.showModal();
@@ -224,7 +227,9 @@ async function loadLayout() {
     return toastError(error); // 没读到不等于没有：这次不自动保存，免得把原来的盖掉
   }
   if (layout) {
+    await refreshSessions();
     try {
+      renameInLayout(layout);
       dock.fromJSON(layout);
     } catch (error) {
       console.error(error);
@@ -259,11 +264,16 @@ function createRow(address) {
   const name = el('span', { className: 'name' });
   const info = el('span', { className: 'info' });
   const rename = el('button', { title: '改名', onclick: (event) => { event.stopPropagation(); renameInline(name, address); } }, icon('pencil'));
-  const close = el('button', { onclick: (event) => { event.stopPropagation(); closeSession(address); } }, icon('close'));
+  const more = el('button', { title: '更多', onclick: (event) => { event.stopPropagation(); showRowMenu(address, event.clientX, event.clientY); } }, icon('more'));
   rename.dataset.act = 'rename';
-  close.dataset.act = 'close';
+  more.dataset.act = 'more';
   row.dataset.session = address;
-  row.append(badge, el('span', { className: 'words' }, name, info), rename, close);
+  row.append(badge, el('span', { className: 'words' }, name, info), rename, more);
+  row.oncontextmenu = (event) => {
+    if (name.renaming) return;
+    event.preventDefault();
+    showRowMenu(address, event.clientX, event.clientY);
+  };
   const open = () => openSession(address, undefined, sessions.find((s) => s.name === address));
   row.onclick = () => { if (!name.renaming) open(); };
   row.onkeydown = (event) => { if (event.target === row && event.key === 'Enter') open(); };
@@ -276,10 +286,10 @@ function createRow(address) {
   };
   row.ondragend = () => { dragged = null; };
   row.update = ({ own, title, cwd, command, created, windows, gone }) => {
-    const panel = dock.getPanel(panelId(address));
+    const panel = panelOf(address);
     const view = panel?.view.content;
     const where = view?.cwd || cwd || '';
-    const label = title || view?.title || (own ? shortPath(where).split('/').at(-1) || '/' : address.slice(5));
+    const label = title || view?.title || (own ? ownLabel(address, where) : bareName(address));
     const busy = command && !SHELLS.has(command) ? command : view?.running;
     if (!name.renaming) name.textContent = label;
     badge.textContent = [...label][0] ?? '';
@@ -288,7 +298,6 @@ function createRow(address) {
     row.classList.toggle('busy', Boolean(busy));
     row.classList.toggle('away', !panel);
     row.classList.toggle('active', Boolean(panel) && panel === dock.activePanel);
-    close.title = own ? '关闭并结束' : panel ? '关闭标签（会继续跑）' : '结束';
   };
   return row;
 }
@@ -298,7 +307,7 @@ function sideOrder() {
   const alive = sessions.filter(({ name }) => !doomed.has(name)).sort((a, b) => a.created - b.created || a.name.localeCompare(b.name, 'en', { numeric: true }));
   const known = new Set(sessions.map(({ name }) => name));
   const gone = dock.panels.map(({ view }) => view.content).filter(({ name, state }) => !known.has(name) && state === 'missing')
-    .map(({ name, cwd, title }) => ({ name, cwd, title, own: !name.startsWith('tmux:'), gone: true }));
+    .map(({ name, cwd, title }) => ({ name, cwd, title, own: isOwn(name), gone: true }));
   return [...alive.filter((s) => s.own), ...gone, ...alive.filter((s) => !s.own)];
 }
 
@@ -328,35 +337,111 @@ function renderSide() {
     followFiles();
   });
 }
-const sideHeading = el('h3', { textContent: '你自己的 tmux' });
+const sideHeading = el('h3', { textContent: '你自己的 tmux 会话' });
 
 let refreshing;
 function refreshSessions({ quiet = false } = {}) {
   refreshing ??= api('GET', '/api/sessions').then((list) => {
     sessions = list;
+    adoptNames();
     for (const { name, title } of sessions) panelsByName.get(name)?.setTitle(title);
   }, (error) => { if (!quiet) toastError(error); }).finally(() => { refreshing = null; renderSide(); });
   return refreshing;
 }
 setInterval(() => { if (!document.hidden) refreshSessions({ quiet: true }); }, 4000); // 别的设备开的、改的，还有后台在跑什么
 
-// 侧栏上的 ×：开着的和标签上的 × 一样；没开着的先问一句
+// tmux 给会话的编号。tmux 重启后编号会从头来，所以带上创建时间
+const keyOf = ({ own, id, created }) => `${own ? 'own' : 'tmux'} ${id} ${created}`;
+
+// 开着的终端按编号认会话：谁改了名，就跟着换称呼
+function adoptNames() {
+  const moves = [];
+  for (const view of panelsByName.values()) {
+    const same = view.key && sessions.find((s) => keyOf(s) === view.key);
+    if (same && same.name !== view.name) moves.push([view, same.name]);
+  }
+  for (const map of [terms, panelsByName, places]) {
+    const moved = moves.map(([view, name]) => [name, map.get(view.name)]);
+    moves.forEach(([view]) => map.delete(view.name)); // 先都拿走再放，两个互换名字也不会乱
+    moved.forEach(([name, value]) => { if (value) map.set(name, value); });
+  }
+  for (const [view, name] of moves) {
+    view.setSession(bareName(name));
+    if (view.state === 'missing') view.fire('dial'); // 刚才拿旧名字去连，没找到
+  }
+  for (const session of sessions) {
+    const view = panelsByName.get(session.name);
+    if (!view || view.key === keyOf(session)) continue;
+    view.key = keyOf(session);
+    view.panel.updateParameters({ key: view.key });
+  }
+}
+
+// 页面没开着的时候改的名：恢复布局之前先对一遍
+function renameInLayout(layout) {
+  for (const { params } of Object.values(layout.panels ?? {})) {
+    const same = params?.key && sessions.find((s) => keyOf(s) === params.key);
+    if (same) params.session = bareName(same.name);
+  }
+}
+
+// ---------- 每一行的菜单 ----------
+
+function showRowMenu(address, x, y) {
+  const session = sessions.find((s) => s.name === address);
+  const panel = panelOf(address);
+  const own = isOwn(address);
+  const name = rows.get(address)?.querySelector('.name');
+  const item = (act, label, run, className = '') => {
+    const button = el('button', { textContent: label, className, onclick: () => { closeRowMenu(); run(); } });
+    button.dataset.menu = act;
+    return button;
+  };
+  const menu = $('#row-menu');
+  menu.replaceChildren(...[
+    item('open', panel ? '切到它' : own ? '打开' : '接上（attach）', () => openSession(address, undefined, session)),
+    session && panel && item('detach', own ? '关掉标签，留在后台' : '断开（detach），它继续跑', () => panel.api.close()),
+    session && item('rename', '改名', () => (prefs.rail && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))),
+    session && !own && item('copy', '复制 attach 命令', () => copyText(session.attach)),
+    item('kill', own ? '结束' : '删除这个 tmux 会话', () => closeSession(address), 'danger'),
+  ].filter(Boolean));
+  menu.hidden = false;
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.firstChild.focus();
+}
+
+function closeRowMenu() { $('#row-menu').hidden = true; }
+
+$('#row-menu').onkeydown = (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step && event.key !== 'Escape') return;
+  event.preventDefault();
+  if (!step) { closeRowMenu(); return focusActive(); }
+  const items = [...event.currentTarget.children];
+  items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+};
+
+// 结束一个会话。自己的、开着的，和标签上的 × 一样，能撤销；别的先问一句
 async function closeSession(address) {
-  const panel = dock.getPanel(panelId(address));
-  if (panel) return closeTab(panel.id);
+  const panel = panelOf(address);
+  if (panel && (isOwn(address) || panel.view.content.state === 'missing')) return closeTab(panel.id);
   const session = sessions.find((s) => s.name === address);
   if (!session) return;
   const busy = !SHELLS.has(session.command);
-  const answer = await ask(busy ? `结束「${session.command}」？` : '结束这个终端？', session.own ? '它现在在后台，结束以后找不回来。' : '这是你自己 tmux 里的会话，结束以后找不回来。',
-    [['end', '结束它', 'danger'], ['cancel', '取消']]);
+  const inside = [busy && `「${session.command}」还在跑，会一起停掉。`, session.windows > 1 && `里面有 ${session.windows} 个窗口。`].filter(Boolean).join('');
+  const answer = await (session.own
+    ? ask(busy ? `结束「${session.command}」？` : '结束这个终端？', '它现在在后台，结束以后找不回来。', [['end', '结束它', 'danger'], ['cancel', '取消']])
+    : ask(`删除 tmux 会话「${bareName(address)}」？`, `${inside}删掉以后找不回来。`, [['end', '删除', 'danger'], ['cancel', '取消']]));
   if (answer === 'end') await endSession(address);
 }
 
-// 在原地变成输入框。回车或点别处保存，Esc 放弃；清空就回到自动的名字
+// 在原地变成输入框。回车或点别处保存，Esc 放弃。名字就是 tmux 会话的名字；自己的终端清空就回到自动的名字
 function renameInline(node, address) {
   if (node.renaming) return;
   const view = panelsByName.get(address);
-  const before = view?.title ?? sessions.find((s) => s.name === address)?.title ?? '';
+  const bare = bareName(address);
+  const before = view?.title || sessions.find((s) => s.name === address)?.title || (isOwn(address) && isAuto(bare) ? '' : bare);
   const input = el('input', { type: 'text', className: 'rename', value: before, placeholder: view?.label ?? node.textContent, maxLength: 60, spellcheck: false });
   node.renaming = true;
   node.replaceChildren(input);
@@ -366,14 +451,14 @@ function renameInline(node, address) {
     if (finished) return;
     finished = true;
     node.renaming = false;
-    const title = input.value.trim();
-    node.textContent = (save && title) || view?.label || before || address;
-    if (save && title !== before) {
+    const wanted = input.value.trim();
+    node.textContent = (save && wanted) || view?.label || before || bare;
+    if (save && wanted !== (isAuto(bare) && isOwn(address) ? '' : bare) && (wanted || isOwn(address))) {
       try {
-        const saved = await api('PATCH', `/api/sessions/${encodeURIComponent(address)}`, { title });
-        view?.setTitle(saved.title);
+        const { name } = await api('PATCH', `/api/sessions/${encodeURIComponent(address)}`, { name: wanted });
+        if (wanted && bareName(name) !== wanted) toast(`tmux 的名字里有些字不能用，改成了「${bareName(name)}」`, { ms: 5000 });
         await refreshing; // 正在路上的那次可能还是旧名字
-        refreshSessions();
+        await refreshSessions(); // 开着的终端在这里换成新名字
       } catch (error) {
         toastError(error);
       }
@@ -422,7 +507,7 @@ $('#side-edge').onpointerdown = (event) => {
 // ---------- 接线 ----------
 
 function step(offset) {
-  const order = sideOrder().filter(({ name, own }) => own || dock.getPanel(panelId(name)));
+  const order = sideOrder().filter(({ name, own }) => own || panelOf(name));
   const at = order.findIndex(({ name }) => name === dock.activePanel?.view.content.name);
   if (order.length) openSession(order[(at + offset + order.length) % order.length].name, undefined, order[(at + offset + order.length) % order.length]);
 }
@@ -464,6 +549,7 @@ $('#arrange-btn').onclick = () => {
 };
 document.addEventListener('pointerdown', ({ target }) => {
   if (!target.closest('#arrange, #arrange-btn')) $('#arrange').hidden = true;
+  if (!target.closest('#row-menu')) closeRowMenu();
 }, true);
 // 点标签栏、分隔条之后，键盘还是该打进当前终端
 $('#dock').addEventListener('click', ({ target }) => { if (!target.closest('.term, input')) focusActive(); });

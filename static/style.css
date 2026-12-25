@@ -79,6 +79,9 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 .rail #side .row { padding: 5px; } .rail #side footer { flex-direction: column; } .rail #new { padding: 8px; }
 .rail #sessions h3 + .row { margin-top: 14px; }
 
+#row-menu { display: flex; flex-direction: column; min-width: 190px; padding: 5px; } #row-menu button { padding: 6px 12px; text-align: left; background: none; } #row-menu button:hover, #row-menu button:focus { background: var(--button); outline: 0; }
+#row-menu .danger { color: var(--red); margin-top: 11px; } #row-menu .danger::before { content: ""; position: absolute; left: 0; right: 0; margin-top: -12px; border-top: 1px solid var(--line); } #row-menu .danger:hover, #row-menu .danger:focus { background: var(--red); color: #fff; }
+#sessions [data-act=more] .icon { stroke-width: 2.4; }
 #arrange { bottom: 54px; left: 10px; width: 300px; padding: 12px; }
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .modes button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; } .modes .icon { width: 30px; height: 30px; stroke-width: 1; }
