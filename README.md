@@ -1,183 +1,195 @@
 # WebTerm
 
-浏览器里的终端，也有 Mac、Windows、Linux 的桌面 App。终端跑在一台 Linux 电脑上，你从别的电脑打开，关掉窗口它也一直在。
+English | [简体中文](README.zh-CN.md)
 
-*Real bash terminals of a Linux machine, in the browser or a desktop app. Programs keep running when you close the window. The UI is in Chinese.*
+Terminals in your browser, with desktop apps for Mac, Windows and Linux. The shells run on a Linux machine, you open them from any other computer, and they stay alive after you close the window.
+
+The interface is in Chinese only for now. This page gives the Chinese labels where you need them.
 
 ![WebTerm](docs/screenshot.png)
 
-- 每条命令是一张卡片：成功还是失败、跑了多久一眼看到，输出能折叠、能复制。
-- 开很多个，拖着分屏，每个都能起名字。换一台设备打开还是原来的布局。
-- 占满屏幕的程序（vim、htop、Claude Code）照常用。
-- 字体、字号、粗细、配色、快捷键都能改，中文默认楷体。
+- Every command is a card. You see at a glance whether it succeeded and how long it took, and you can fold or copy its output.
+- Open many terminals, drag them into splits, and name each one. Another device shows the same layout.
+- Full-screen programs (vim, htop, Claude Code) work as usual.
+- Fonts, size, weight, colours and shortcuts are all configurable. Chinese text uses a Kai typeface by default.
 
-## 装服务器
+## Install the server
 
-装在你想远程用的那台 Linux 上。要有 tmux 和 Python 3.11 以上，不用 root，没有构建步骤。
+Install it on the Linux machine you want to reach. It needs tmux and Python 3.11 or later. There is no build step and no need for root.
 
 ```bash
 git clone https://github.com/billzhao1030/WebTerm.git && cd WebTerm
 python3 -m pip install aiohttp
-python3 server.py       # 先试试：http://127.0.0.1:8822/
-./autostart.sh on       # 满意了就装成开机自启的服务；off 关掉，status 看状态
+python3 server.py       # try it first: http://127.0.0.1:8822/
+./autostart.sh on       # then run it as a service at boot; "off" removes it, "status" shows it
 ```
 
-## 从别的电脑进来
+## Connect from another computer
 
-能打开这个页面就等于能用你的账号执行任何命令，所以默认只有这台机器自己能连。从外面进来有三条路：
+Anyone who can open this page can run any command as you, so by default only the machine itself can connect. There are three ways in from outside:
 
-| | 怎么做 | 打开 |
+| | How | Open |
 |---|---|---|
-| **SSH**（最省事） | 在自己电脑上 `ssh -N -L 8822:127.0.0.1:8822 你@服务器` | `http://127.0.0.1:8822/` |
-| **Tailscale** | tailscaled 以你自己的账号、用户态方式跑（`--tun=userspace-networking`） | `http://服务器的 100.x 地址:8822/` |
-| **局域网** | `./autostart.sh on --lan`，要有 Port Board 管登录，见下 | `https://服务器 IP:8822/` |
+| **SSH** (easiest) | On your own computer: `ssh -N -L 8822:127.0.0.1:8822 you@server` | `http://127.0.0.1:8822/` |
+| **Tailscale** | Run tailscaled under your own account in userspace mode (`--tun=userspace-networking`) | `http://<server's 100.x address>:8822/` |
+| **Local network** | `./autostart.sh on --lan`, with Port Board handling login, see below | `https://<server IP>:8822/` |
 
-系统自带的那种 Tailscale（root 跑的）不行：流量不从本用户的回环进来，会被挡掉，请走 SSH。
+The usual system-wide Tailscale, which runs as root, does not work: its traffic does not arrive over your own loopback connections, so it is refused. Use SSH there.
 
-`--lan` 的登录和证书由另一个项目 Port Board 提供，要放在旁边的 `../portboard/`，它还没有公开。
-没登录会跳到 `https://<IP>:8866/login`，登录完自动回来。证书是自己签的，浏览器第一次会警告。
+With `--lan`, login and the certificate come from a separate project, Port Board, which must sit next to this one in `../portboard/`. It is not public yet.
+Visitors who are not logged in go to `https://<IP>:8866/login` and come back afterwards. The certificate is self-signed, so browsers warn the first time.
 
-## 装 App
+## Install the app
 
-到 [Releases](https://github.com/billzhao1030/WebTerm/releases/latest) 下载：
+Download it from [Releases](https://github.com/billzhao1030/WebTerm/releases/latest):
 
-| 系统 | 文件 | 第一次打开 |
+| System | File | First launch |
 |---|---|---|
-| Mac（M 系列） | `mac-arm64.dmg` | 系统会拦，因为没有花钱买苹果的签名。先打开一次，再到「系统设置 → 隐私与安全性」最下面点「仍要打开」 |
-| Mac（Intel） | `mac-x64.dmg` | 同上 |
-| Windows | `win-x64.exe`（ARM 电脑用 `win-arm64.exe`） | 弹出蓝色窗口时点「更多信息 → 仍要运行」 |
-| Ubuntu、Debian | `linux-amd64.deb` | `sudo apt install ./WebTerm-*.deb` |
-| 别的 Linux | `linux-x86_64.AppImage` | 加上可执行权限，双击 |
+| Mac (Apple silicon) | `mac-arm64.dmg` | macOS blocks it, because the app has no paid Apple signature. Open it once, then go to System Settings → Privacy & Security and click Open Anyway at the bottom |
+| Mac (Intel) | `mac-x64.dmg` | Same as above |
+| Windows | `win-x64.exe` (`win-arm64.exe` on ARM) | In the blue dialog, click More info → Run anyway |
+| Ubuntu, Debian | `linux-amd64.deb` | `sudo apt install ./WebTerm-*.deb` |
+| Other Linux | `linux-x86_64.AppImage` | Make it executable, then double-click |
 
-第一次打开会问地址，填服务器的 IP 就行，之后直接进去。App 只是一个窗口，终端都在服务器上。和浏览器比，它多了：
+The app asks for an address the first time. Enter the server's IP, and from then on it opens straight into your terminals. The app is only a window; the terminals live on the server. Compared with a browser, it adds:
 
-- 浏览器占着的键都能用。Mac 上默认就是 ⌘T 新建、⌘W 关闭、⌘D 分屏、⌘1–9 切换。
-- Mac 上直接用系统「终端」里的 SF Mono，不用另外装。
-- 自签证书信任一次就不再问；证书要是被人换了，会拦下来告诉你。
+- Shortcuts that browsers keep for themselves. On a Mac the defaults are ⌘T for a new terminal, ⌘W to close, ⌘D to split and ⌘1–9 to switch.
+- SF Mono on a Mac, read from the system's own Terminal app, with nothing to install.
+- Self-signed certificates that you trust once. If the certificate ever changes, the app stops and tells you.
 
-手机和平板没有安装包，用浏览器打开后「添加到主屏幕」。
+There is no package for phones and tablets. Open the page in a browser and add it to the home screen.
 
-## 页面怎么用
+## Using the page
 
-- **输入框**：回车运行，Shift+Enter 换行，↑ ↓ 翻历史（先打几个字就只翻以它开头的），Tab 补全命令和文件名，
-  Ctrl+L 清屏。中文输入法正常用。
-- **卡片**：绿点成功，红点失败（写着退出码），灰点是你自己停的。右边是耗时。鼠标移上去有「复制输出」和「再来一次」。
-  超过 40 行会折起来，点一下展开；每条命令最多留 5000 行，每个终端最多留 200 张卡片。
-- **命令在跑的时候**，按键直接发给它（输密码、答 y/n、Ctrl+C），输出实时进卡片。
-- **占满屏幕的程序**（Claude Code、nano、less、htop、ssh）会自动切成传统终端的画面，退出就回到卡片。
-  判断错了的话，右下角「原样显示」可以手动切。
-- **侧栏**：列出全部终端，绿点表示有程序在跑，变淡的是没打开、在后台的，点一下就打开。你自己用命令行开的 tmux 会话在最下面，
-  能接上，关标签不会结束它们。侧栏能收成一条窄边，边缘能拖着调宽窄。
-- **改名**：双击名字（侧栏或标签上），或者按 F2。名字存在服务器上，换设备、重启电脑后重新打开都还在。清空就回到自动的目录名。
-- **关闭就是结束**，几秒内可以点「撤销」。里面还有程序在跑时会问：结束它，还是留在后台。
-- **并排**：把标签（或者侧栏里的终端）拖到另一个终端的左、右、上、下边缘再松手，就停在那一边；拖到中间合成一组；按住 **Shift** 拖变成浮动窗口。
-  中间的分隔线能拖着调大小。「排列」菜单一键左右并排、上下并排、铺成网格、合成一组。
-  每组右上角的两个小图标直接在右边、下面新开一个。
-- 布局存在服务器上，换一台设备打开还是原来的样子。只有正在用的那个页面会保存布局。
+- **Input box**: Enter runs the command and Shift+Enter adds a line. ↑ ↓ go through history; type a few letters first to see only commands that start with them. Tab completes commands and file names, and Ctrl+L clears the screen. Chinese input methods work.
+- **Cards**: a green dot means success, a red dot means failure (with the exit code), and a grey dot means you stopped it. The duration is on the right. Hover to copy the output (复制输出) or run the command again (再来一次). Output over 40 lines is folded; click to expand it. Each command keeps up to 5000 lines and each terminal up to 200 cards.
+- **While a command runs**, your keys go straight to it (passwords, y/n, Ctrl+C) and its output streams into the card.
+- **Full-screen programs** (Claude Code, nano, less, htop, ssh) switch to a classic terminal view and return to cards when they exit. If the guess is wrong, switch by hand with 原样显示 at the bottom right.
+- **Sidebar**: lists every terminal. A green dot means a program is running, and a faded entry is running in the background without a tab; click it to open it. tmux sessions you started yourself appear at the bottom. You can attach to them, and closing the tab does not end them. The sidebar can shrink to a narrow strip, and you can drag its edge to resize it.
+- **Rename**: double-click a name in the sidebar or on a tab, or press F2. Names are stored on the server, so they follow you to other devices and survive a reboot once you reopen the terminal. Clear the name to go back to the directory name.
+- **Closing ends the terminal.** You have a few seconds to undo (撤销). If a program is still running, you are asked whether to end it or leave it in the background.
+- **Splits**: drag a tab, or a terminal from the sidebar, to the left, right, top or bottom edge of another terminal. Drop it in the middle to group them as tabs, or hold **Shift** while dragging to make a floating window. Drag the dividers to resize. The 排列 menu arranges everything side by side, stacked, in a grid or as one group. The two small icons at the top right of each group open a new terminal to the right or below.
+- The layout is stored on the server, so another device shows the same thing. Only the page you are using saves it.
 
-## 设置
+## Settings
 
-左下角「设置」，改了马上生效，每台设备各存各的。
+Click 设置 at the bottom left. Changes apply at once, and each device keeps its own settings.
 
-- **外观**：主题（六种，含跟随系统）、强调色、疏密、圆角。
-- **字体**：英文和中文分开选，也能自己填这台设备上装了的字体名；字号、粗细、行距、连字。
-- **终端**：新终端开在哪、多少行折叠、撤销留几秒、光标。
-- **快捷键**：点一下再按新的组合就改好了，撞了会从原来那个动作拿走。
-- **App**：下载桌面 App；在 App 里是换一台电脑。
+- **Appearance** (外观): theme (six choices, including one that follows the system), accent colour, density and corner radius.
+- **Fonts** (字体): separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
+- **Terminal** (终端): where new terminals start, when output folds, how long you can undo a close, and the cursor.
+- **Shortcuts** (快捷键): click one and press the new keys. If they were already in use, the other action loses them.
+- **App**: download the desktop app or, inside the app, switch to another computer.
 
-SF Mono 是苹果的，不能随网页发。Mac 的 App 和 Safari 直接能用；别的浏览器要先把它装进系统，见 https://developer.apple.com/fonts/ ，没有时用 JetBrains Mono。
+SF Mono belongs to Apple and cannot be shipped with the page. The Mac app and Safari can use it directly. Other browsers need it installed from https://developer.apple.com/fonts/ and show JetBrains Mono until then.
 
-想加东西：主题、字体、快捷键、设置项都是 `static/prefs.js` 里的表，添一行，设置窗口里就多一项。卡片的样子在 `static/style.css`。刷新页面即可，不用重启。
+To add your own, edit the tables in `static/prefs.js`: themes, fonts, shortcuts and settings are one line each, and the settings window picks them up. The look of the cards is in `static/style.css`. Refresh the page to see the change; no restart is needed.
 
-## 复制粘贴
+## Copy and paste
 
-卡片里直接选字，Ctrl+C / Cmd+C 复制；输入框里照常粘贴，多行也行。
-全屏程序的画面里是这样：
+In cards, select text and press Ctrl+C or Cmd+C. Pasting into the input box works as usual, including several lines.
+In full-screen programs:
 
 | | Mac | Windows / Linux |
 |---|---|---|
-| 复制 | 直接拖选，松手就复制好了 | 直接拖选，松手就复制好了 |
-| 程序自己占了鼠标时 | 按住 Option 拖选，再 Cmd+C | 按住 Shift 拖选，再 Ctrl+C |
-| 粘贴 | Cmd+V | Ctrl+V 或 Ctrl+Shift+V |
-| Claude Code 里换行 | Shift+Enter | Shift+Enter |
+| Copy | Drag to select; it is copied when you let go | Drag to select; it is copied when you let go |
+| When the program uses the mouse itself | Hold Option and drag, then Cmd+C | Hold Shift and drag, then Ctrl+C |
+| Paste | Cmd+V | Ctrl+V or Ctrl+Shift+V |
+| New line in Claude Code | Shift+Enter | Shift+Enter |
 
-Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 里没这个问题）。误关了页面也没事，重新打开就接着用。
+Ctrl+W, Ctrl+T and Ctrl+N belong to the browser and a page cannot take them over (the app does not have this problem). If you close the page by accident, open it again and carry on.
 
-## 什么会断，什么不会
+## What survives and what does not
 
-| 发生了什么 | 终端 | 页面 |
+| What happened | Terminals | Page |
 |---|---|---|
-| 关浏览器、电脑合盖、断网、重启 WebTerm 服务 | 还在 | 自动重连，或重新打开就回来，卡片也在 |
-| 点标签上的 ×，或者 `exit` | 结束 | 标签关掉 |
-| 这台机器重启 | **没了** | 布局还在，点「重新打开」会回到原来的目录 |
+| Browser closed, laptop asleep, network lost, WebTerm service restarted | Still running | Reconnects by itself, or comes back when you open it again, cards included |
+| × on a tab, or `exit` | Ended | The tab closes |
+| The server machine rebooted | **Gone** | The layout stays, and 重新打开 reopens a terminal in the same directory |
 
-断线期间敲的字不会发出去，也不会攒着，免得重连后突然执行。
+Anything you type while disconnected is dropped, not queued, so nothing runs unexpectedly after a reconnect.
 
-## 怎么做到的
+## How it works
 
 ```
-输入框 → server.py → bash（shell.bash 在提示符和命令前后埋下看不见的记号）
-                      ├→ 屏幕：xterm.js 画，全屏程序用
-                      └→ 录像：recorder.py 存成分段文件 → cards.js 按记号切成卡片
+input box → server.py → bash (shell.bash puts invisible marks around prompts and commands)
+                         ├→ screen: drawn by xterm.js, for full-screen programs
+                         └→ recording: recorder.py writes segment files → cards.js cuts them into cards at the marks
 ```
 
-- 让程序一直活着靠的是一份私有的 tmux（`tmux -L webterm`，配置在 `engine.conf`），和你自己的 tmux 互不相干。
-  没有自己重写这一层：重启网页服务时程序不能断，这件事它已经做得很稳。
-- 录像在 `state/log/`，只有本用户能读，每个终端最多约 6 MB，终端结束后删掉。里面有你命令的全部输出。
-- 命令会马上写进 `~/.bash_history`，所有终端的 ↑ 都能翻到。空格开头的不记。
+- Programs stay alive in a private tmux (`tmux -L webterm`, configured in `engine.conf`) that is separate from your own. Restarting the web service must not end your programs, and tmux already does that reliably, so this layer is not reinvented.
+- Recordings are in `state/log/`, readable only by you, about 6 MB per terminal at most, and deleted after the terminal ends. They contain the full output of your commands.
+- Commands are written to `~/.bash_history` right away, so ↑ finds them in every terminal. Commands that start with a space are not recorded.
 
-## 谁能进来
+## Who can get in
 
-每个请求（包括静态文件）都要过三关：
+Every request, static files included, passes three checks:
 
-1. **看从哪个地址进来的。** 局域网地址要登录。系统网卡上的 100.x（root 跑的 Tailscale）直接断开，那可能是别人的 tailnet。
-   127.0.0.1 不用密码，但只认本用户的连接：机器上可能还有别的账号，光绑回环挡不住他们。
-   服务从 `/proc/net/tcp` 查出连接另一头属于哪个 uid，不是自己的就拒绝。
-   SSH 转发和用户态的 tailscaled 都跑在这个账号下，所以能过。
-2. **Host 头**只能是 IP、`localhost`、不带点的机器名或 `*.ts.net`，防 DNS rebinding。
-3. **WebSocket 和所有会改东西的请求**，Origin 必须和 Host 一致，防别的网页偷偷连过来。
+1. **The address it arrived on.** Local network addresses require login. A 100.x address on a system network interface (Tailscale running as root) is dropped, because it may belong to someone else's tailnet.
+   127.0.0.1 needs no password but accepts only your own user's connections. Other accounts on the machine could otherwise reach it, since binding to loopback does not stop them.
+   The server looks up the uid at the other end of the connection in `/proc/net/tcp` and refuses anyone else.
+   SSH forwarding and a userspace tailscaled both run under your account, so they pass.
+2. **The Host header** must be an IP address, `localhost`, a machine name without dots, or `*.ts.net`. This blocks DNS rebinding.
+3. **WebSockets and every request that changes something** need an Origin that matches the Host, so other web pages cannot connect behind your back.
 
-从自己 tailnet 进来没有密码，里面的设备都能进，所以别把这台机器分享给别人的 tailnet，也别对它开 Funnel。
+There is no password from your own tailnet, and every device in it can get in. Do not share this machine with another tailnet, and do not turn on Funnel for it.
 
-**别把 8822 加进反向代理，也别用 `ssh -R` 转发出去。** 用自己账号跑的代理在第 1 关看来就是本人。
+**Do not put port 8822 behind a reverse proxy or publish it with `ssh -R`.** A proxy running under your account looks like you to the first check.
 
-## 开机自启
+## Start at boot
 
-`./autostart.sh on` 写一个 `~/.config/systemd/user/webterm.service` 并启动。想换参数就重新跑一次，比如 `./autostart.sh on --port 9000`。
-日志在 `logs/webterm.log`。unit 里有两处讲究：
+`./autostart.sh on` writes `~/.config/systemd/user/webterm.service` and starts it. To change the options, run it again, for example `./autostart.sh on --port 9000`.
+The log is `logs/webterm.log`. Two details of the unit matter:
 
-- **`KillMode=process`**：如果 tmux server 是网页服务拉起来的，它就在服务的 cgroup 里，
-  默认设置会在重启服务时把所有会话一起杀掉。
-- **PATH 抄的是你跑脚本时的**，这样会话里的 `python3` 和你平时用的是同一个。
+- **`KillMode=process`**: if the web service started the tmux server, that server is in the service's cgroup, and the default setting would kill every session when the service restarts.
+- **PATH is copied from the shell you run the script in**, so `python3` in a new terminal is the one you normally use.
 
-## 测试
+## Tests
 
 ```bash
-python3 tests/test_server.py    # 服务端，约 10 秒
-python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，四组并行，约 30 秒（要 pip install websocket-client）
-cd app && npm ci && npm test    # 桌面 App，没有屏幕的机器上用 node test/app.js --headless
+python3 tests/test_server.py    # server, about 10 seconds
+python3 tests/e2e.py            # the page in headless Chrome, four groups in parallel, about 30 seconds (pip install websocket-client)
+cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 
-都用临时的 HOME、状态目录和私有 tmux，不碰正在用的终端和命令历史。手动试的时候也请这样隔离：
+They use a temporary HOME, a temporary state directory and a private tmux, so your terminals and command history are not touched. Isolate manual experiments the same way:
 
 ```bash
 HOME=/tmp/webterm-try python3 server.py --port 8899 --tmux-socket try --outside-socket try-out --state-dir /tmp/webterm-try
-tmux -L try kill-server         # 用完收掉
+tmux -L try kill-server         # clean up
 ```
 
-## 打包 App
+## Building the app
 
-App 在 `app/`，是一个 Electron 外壳。推一个 `v` 开头的 tag，GitHub Actions 就在三种系统上打包、启动测试，再发到 Releases：
+The app is an Electron shell in `app/`. Push a tag that starts with `v`, and GitHub Actions builds it on all three systems, launches it for testing, and publishes it to Releases:
 
 ```bash
-cd app && npm version 1.0.1 --no-git-tag-version    # 改版本号，提交
+cd app && npm version 1.0.1 --no-git-tag-version    # also update the version in CITATION.cff and both READMEs, then commit
 git tag v1.0.1 && git push origin main v1.0.1
 ```
 
-改网页不用重新发 App，它每次打开都是从服务器拿最新的。
+Changes to the page need no new app release, because the app loads the page from the server each time it opens.
 
-## 没验证过的
+## Not verified yet
 
-- 真的中文输入法。只模拟过输入法事件。
-- Safari、Firefox、手机。
-- Mac 和 Windows 的 App 只在 GitHub 的机器上自动测过，没有真人用过。
+- Real Chinese input methods. Only simulated input-method events were tested.
+- Safari, Firefox and phones.
+- The Mac and Windows apps have only been tested automatically on GitHub's machines, not by a person.
+
+## Citation
+
+If WebTerm helps your work, you can cite it as below, or copy the citation from "Cite this repository" on the GitHub page:
+
+```bibtex
+@software{zhao_webterm_2026,
+  author  = {Zhao, Xunyi},
+  title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
+  year    = {2026},
+  version = {1.0.0},
+  url     = {https://github.com/billzhao1030/WebTerm}
+}
+```
+
+## License
+
+[MIT](LICENSE). The files in `static/vendor/` are other people's work under their own licenses, which are kept next to them: xterm.js and dockview are MIT; JetBrains Mono, Fira Code, LXGW WenKai and Maple Mono are SIL OFL 1.1.

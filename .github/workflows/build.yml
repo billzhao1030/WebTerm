@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", LICENSE, CITATION.cff, "docs/**"] # 只改说明不用重新打包
     tags: ["v*"]
   workflow_dispatch:
 permissions:

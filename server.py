@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WebTerm —— 浏览器里的终端。用法和安全说明见 README.md。"""
+"""WebTerm —— 浏览器里的终端。用法和安全说明见 README.zh-CN.md。"""
 
 import argparse
 import asyncio
@@ -777,7 +777,7 @@ def main():
     parser.add_argument("--state-dir", type=Path, default=ROOT / "state")
     args = parser.parse_args()
     if args.lan and not sso:
-        parser.error("--lan 要靠 Port Board 登录，旁边没找到 ../portboard/sso.py。别的进来方式见 README.md")
+        parser.error("--lan 要靠 Port Board 登录，旁边没找到 ../portboard/sso.py。别的进来方式见 README.zh-CN.md")
     asyncio.run(serve(args))
 
 
