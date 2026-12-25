@@ -6,6 +6,7 @@ import asyncio
 import base64
 import codecs
 import contextlib
+import contextvars
 import ctypes
 import fcntl
 import ipaddress
@@ -109,26 +110,40 @@ def logged_in(request):
     return sso.valid(request.cookies.get(sso.HTTPS_COOKIE, ""), sso.load()["https_key"])
 
 
+CHINESE = contextvars.ContextVar("chinese", default=False)
+
+
+def say(zh, en):
+    """给人看的话，按这个请求要的语言来。"""
+    return zh if CHINESE.get() else en
+
+
+@web.middleware
+async def language(request, handler):
+    CHINESE.set(request.headers.get("Accept-Language", "").lower().startswith("zh"))
+    return await handler(request)
+
+
 @web.middleware
 async def guard(request, handler):
     peer = request.get_extra_info("peername")
     ours = request.get_extra_info("sockname")
     if not peer or not ours:
-        raise web.HTTPForbidden(text="连接已经断了")
+        raise web.HTTPForbidden(text=say("连接已经断了", "The connection is gone"))
     local = ipaddress.ip_address(ours[0]).is_loopback
     if local and tcp_owner(Path("/proc/net/tcp").read_text(), peer, ours) != os.getuid():
-        raise web.HTTPForbidden(text="只接受本用户自己的连接")
+        raise web.HTTPForbidden(text=say("只接受本用户自己的连接", "Only connections from this user are accepted"))
     host = request.headers.get("Host", "")
     if not host_allowed(host):
-        raise web.HTTPForbidden(text="不认识的 Host")
+        raise web.HTTPForbidden(text=say("不认识的 Host", "Unknown Host"))
     changes_something = request.method not in ("GET", "HEAD") or "Upgrade" in request.headers
     if changes_something and not same_origin(request.headers.get("Origin", ""), host):
-        raise web.HTTPForbidden(text="Origin 和 Host 对不上")
+        raise web.HTTPForbidden(text=say("Origin 和 Host 对不上", "Origin does not match Host"))
     if not local and not logged_in(request):
         if request.path == "/":
             back = quote(f"https://{host}/", safe="")
             raise web.HTTPSeeOther(f"https://{parse_host(host)[0]}:{sso.load()['login_port']}/login?next={back}")
-        raise web.HTTPUnauthorized(text="要先登录")
+        raise web.HTTPUnauthorized(text=say("要先登录", "Log in first"))
     return await handler(request)
 
 
@@ -565,10 +580,11 @@ IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gi
 
 def why(error):
     if isinstance(error, PermissionError):
-        return "没有权限看"
+        return say("没有权限看", "No permission")
     if isinstance(error, (FileNotFoundError, NotADirectoryError)):
-        return "已经不在了"
-    return f"打不开：{getattr(error, 'strerror', None) or error}"
+        return say("已经不在了", "No longer there")
+    reason = getattr(error, "strerror", None) or error
+    return say(f"打不开：{reason}", f"Cannot open: {reason}")
 
 
 def count_items(path):
@@ -752,15 +768,15 @@ async def create_session(request):
         body = json.loads(await request.read() or b"{}")
         name, cwd = body.get("name"), body.get("cwd")
     except (ValueError, AttributeError):
-        raise web.HTTPBadRequest(text="请求体要是 JSON 对象")
+        raise web.HTTPBadRequest(text=say("请求体要是 JSON 对象", "The body must be a JSON object"))
     if not (isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd)):
         cwd = str(Path.home())
     if name is None:
         name = await auto_name(engine, lambda name: engine.create(name, cwd))
     elif not isinstance(name, str) or not name or clean_name(name) != name:
-        raise web.HTTPBadRequest(text="这个名字 tmux 用不了")
+        raise web.HTTPBadRequest(text=say("这个名字 tmux 用不了", "tmux cannot use this name"))
     elif not await engine.create(name, cwd):
-        raise web.HTTPConflict(text=f"终端 {name} 已经有了")
+        raise web.HTTPConflict(text=say(f"终端 {name} 已经有了", f"Terminal {name} already exists"))
     return web.json_response({"name": name}, status=201)
 
 
@@ -771,16 +787,16 @@ async def rename_session(request):
     tmux, old = engine.locate(request.match_info["name"])
     session = await tmux.find(old)
     if session is None:
-        raise web.HTTPNotFound(text="这个终端不在了")
+        raise web.HTTPNotFound(text=say("这个终端不在了", "This terminal is gone"))
     name = clean_name(wanted)
     if name:
         name = await tmux.rename(session, name)
         if name is None:
-            raise web.HTTPConflict(text=f"已经有一个叫「{clean_name(wanted)}」的了，换个名字")
+            raise web.HTTPConflict(text=say(f"已经有一个叫「{clean_name(wanted)}」的了，换个名字", f"“{clean_name(wanted)}” is taken, try another name"))
     elif tmux is engine.own and not wanted.strip():
         name = await auto_name(engine, lambda name: tmux.rename(session, name))
     else:
-        raise web.HTTPBadRequest(text="这个名字 tmux 用不了，换一个")
+        raise web.HTTPBadRequest(text=say("这个名字 tmux 用不了，换一个", "tmux cannot use this name, try another"))
     return web.json_response({"name": name if tmux is engine.own else OUTSIDE + name})
 
 
@@ -807,7 +823,7 @@ async def body_of(request, key, check):
     except (ValueError, KeyError, TypeError):
         value = None
     if not check(value):
-        raise web.HTTPBadRequest(text=f"{key} 不对")
+        raise web.HTTPBadRequest(text=say(f"{key} 不对", f"Bad {key}"))
     return value
 
 
@@ -844,7 +860,7 @@ async def put_layout(request):
     except ValueError:
         valid = False
     if not valid:
-        raise web.HTTPBadRequest(text="布局要是 JSON 对象")
+        raise web.HTTPBadRequest(text=say("布局要是 JSON 对象", "The layout must be a JSON object"))
     path = request.app[STATE_DIR] / "layout.json"
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(raw)
@@ -861,11 +877,11 @@ async def tmux_errors(request, handler):
     try:
         return await handler(request)
     except TmuxError as e:
-        raise web.HTTPInternalServerError(text=f"tmux 出错：{e}")
+        raise web.HTTPInternalServerError(text=say(f"tmux 出错：{e}", f"tmux error: {e}"))
 
 
 def make_app(own_socket, outside_socket, state_dir):
-    app = web.Application(middlewares=[guard, tmux_errors], client_max_size=LAYOUT_MAX)
+    app = web.Application(middlewares=[language, guard, tmux_errors], client_max_size=LAYOUT_MAX)
     app[ENGINE] = Engine(own_socket, outside_socket, state_dir / "log")
     app[STATE_DIR] = state_dir
     app[SOCKETS] = weakref.WeakSet()
@@ -911,15 +927,15 @@ async def serve(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="WebTerm: terminals in your browser. README.md covers usage and security.")
     parser.add_argument("--port", type=int, default=8822)
-    parser.add_argument("--lan", action="store_true", help="同时开放局域网地址（https + Port Board 统一登录）")
-    parser.add_argument("--tmux-socket", default="webterm", help="webterm 自己那份 tmux 的 -L 名字")
-    parser.add_argument("--outside-socket", default="default", help="用户平时用的 tmux 的 -L 名字")
+    parser.add_argument("--lan", action="store_true", help="also listen on local network addresses (https, login by Port Board)")
+    parser.add_argument("--tmux-socket", default="webterm", help="tmux -L name for WebTerm's own terminals")
+    parser.add_argument("--outside-socket", default="default", help="tmux -L name of the tmux you use yourself")
     parser.add_argument("--state-dir", type=Path, default=ROOT / "state")
     args = parser.parse_args()
     if args.lan and not sso:
-        parser.error("--lan 要靠 Port Board 登录，旁边没找到 ../portboard/sso.py。别的进来方式见 README.zh-CN.md")
+        parser.error("--lan needs Port Board for login, and ../portboard/sso.py was not found. README.md lists other ways to connect")
     asyncio.run(serve(args))
 
 

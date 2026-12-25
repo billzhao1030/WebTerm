@@ -120,12 +120,13 @@ ipcMain.handle('fonts', () => isMac ? terminalFonts() : []);
 function buildMenu() {
   // Windows 和 Linux 上菜单会抢走 Ctrl+R、Ctrl+W、Alt 这些终端要用的键，干脆不要；换服务器在网页的设置里
   if (!isMac) return Menu.setApplicationMenu(null);
+  const say = (zh, en) => /^zh\b/i.test(app.getLocale()) ? zh : en;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'appMenu' },
-    { label: '连接', submenu: [{ label: '换一台电脑…', click: () => showConnect() }, { label: '重新载入', accelerator: 'Cmd+R', click: () => win.webContents.reload() }] },
+    { label: say('连接', 'Connection'), submenu: [{ label: say('换一台电脑…', 'Switch Computer…'), click: () => showConnect() }, { label: say('重新载入', 'Reload'), accelerator: 'Cmd+R', click: () => win.webContents.reload() }] },
     { role: 'editMenu' },
-    { label: '显示', submenu: [{ role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
-    { label: '窗口', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'front' }] }, // 没有「关闭」：⌘W 留给网页关终端
+    { label: say('显示', 'View'), submenu: [{ role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
+    { label: say('窗口', 'Window'), submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'front' }] }, // 没有「关闭」：⌘W 留给网页关终端
   ]));
 }
 

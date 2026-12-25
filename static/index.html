@@ -11,17 +11,18 @@
 <link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials">
 <link rel="stylesheet" href="/static/vendor/xterm.css">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/i18n.js"></script>
 <script src="/static/prefs.js"></script>
 </head>
 <body>
 <aside id="side">
   <div class="brand"><img src="/static/icon.svg" alt=""><b>WebTerm</b><button id="side-btn"></button></div>
-  <button id="new"><span>新建终端</span><kbd></kbd></button>
+  <button id="new"><span></span><kbd></kbd></button>
   <nav id="sessions"></nav>
   <footer>
-    <button id="arrange-btn" title="左右并排、上下并排、网格"><span>排列</span></button>
-    <button id="files-btn"><span>文件</span></button>
-    <button id="settings-btn"><span>设置</span></button>
+    <button id="arrange-btn"><span></span></button>
+    <button id="files-btn"><span></span></button>
+    <button id="settings-btn"><span></span></button>
   </footer>
   <div id="side-edge"></div>
 </aside>

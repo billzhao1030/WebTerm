@@ -7,7 +7,7 @@ const peek = $('#peek');
 const tree = el('div', { className: 'tree' });
 const crumbs = el('div', { className: 'crumbs' });
 tree.setAttribute('role', 'tree');
-tree.setAttribute('aria-label', '文件');
+tree.setAttribute('aria-label', t`文件`);
 
 const places = new Map(); // 终端地址 → { cwd, root, open }，每个终端各看各的
 const listings = new Map(); // 文件夹路径 → 服务端给的内容
@@ -101,7 +101,7 @@ function* visible(path = place.root, level = 1) {
     yield { ...item, path: at, level, open, error: open ? listings.get(at)?.error : undefined };
     if (open) yield* visible(at, level + 1);
   }
-  if (listing.more) yield { note: `还有 ${listing.more} 项没列出来`, path: join(path, ''), level };
+  if (listing.more) yield { note: t`还有 ${listing.more} 项没列出来`, path: join(path, ''), level };
 }
 
 let loading = false, again = false, loadTimer;
@@ -134,7 +134,7 @@ async function loadFiles() {
 
 function renderFiles() {
   const list = place ? [...visible()] : [];
-  const problem = !place ? '打开一个终端，这里就显示它所在的文件夹。' : listings.get(place.root)?.error ?? (listings.has(place.root) && !list.length ? '这个文件夹是空的' : '');
+  const problem = !place ? t`打开一个终端，这里就显示它所在的文件夹。` : listings.get(place.root)?.error ?? (listings.has(place.root) && !list.length ? t`这个文件夹是空的` : '');
   const next = JSON.stringify([place?.root, place?.cwd, list, problem, peeking, prefs.hidden, canEnter()]);
   if (next !== shown) {
     shown = next;
@@ -181,14 +181,14 @@ function createNode({ note, name, path, level, dir, link, open, items, size, err
   node.classList.toggle('here', path === place.cwd);
   node.classList.toggle('peeking', path === peeking);
   const count = items && items[0] + (prefs.hidden ? items[1] : 0);
-  const about = error ?? (dir ? (items ? (count >= 1000 ? '999+' : count ? `${count} 项` : '空') : '') : readable(size));
+  const about = error ?? (dir ? (items ? (count >= 1000 ? '999+' : count ? t`${count} 项` : t`空`) : '') : readable(size));
   const act = (label, title, run) => el('button', { textContent: label, title, tabIndex: -1, onclick: (event) => { event.stopPropagation(); run(); } });
-  node.title = [path, link && '这是一个链接'].filter(Boolean).join('\n');
+  node.title = [path, link && t`这是一个链接`].filter(Boolean).join('\n');
   node.append(icon(dir ? (open ? 'down' : 'next') : 'none'), icon(dir ? 'folder' : 'file'),
     el('span', { className: 'name', textContent: name }), el('span', { className: 'about', textContent: about }),
     el('span', { className: 'acts' },
-      ...(dir && canEnter() && path !== place.cwd ? [act('进入', '在终端里 cd 到这里', () => enter(path))] : []),
-      act('填入', '把路径填进终端的输入框', () => insert(path))));
+      ...(dir && canEnter() && path !== place.cwd ? [act(t`进入`, t`在终端里 cd 到这里`, () => enter(path))] : []),
+      act(t`填入`, t`把路径填进终端的输入框`, () => insert(path))));
   node.onclick = () => { node.focus(); if (dir) toggle(path); else openFile(path); };
   return node;
 }
@@ -207,7 +207,7 @@ function expandMore() {
   if (!place) return;
   const closed = [...visible()].filter(({ dir, open, link, name, items }) => dir && !open && !link && !BULKY.has(name) && items && items[0] + items[1]);
   const small = closed.filter(({ items }) => items[0] + items[1] <= 200).slice(0, 200);
-  if (!small.length) return toast(closed.length ? '剩下的文件夹里东西太多，点名字单独展开' : '已经全部展开了');
+  if (!small.length) return toast(closed.length ? t`剩下的文件夹里东西太多，点名字单独展开` : t`已经全部展开了`);
   small.forEach(({ path }) => place.open.add(path));
   loadFiles();
 }
@@ -221,7 +221,7 @@ function collapseAll() {
 // ---------- 交给终端 ----------
 
 function enter(path) {
-  if (!canEnter()) return toast('终端里有程序在跑，等它结束再进');
+  if (!canEnter()) return toast(t`终端里有程序在跑，等它结束再进`);
   activeView().run(`cd ${pathFor(path)}`);
   focusActive();
 }
@@ -251,18 +251,18 @@ async function openFile(path) {
   const body = el('div', { className: 'body', tabIndex: -1 });
   if (file.kind === 'text') {
     const lines = file.text.replace(/\n$/, '').split('\n');
-    body.append(el('pre', { className: 'numbers', textContent: lines.map((_, i) => i + 1).join('\n') }), el('pre', { className: 'text', textContent: file.text || '（空文件）' }));
+    body.append(el('pre', { className: 'numbers', textContent: lines.map((_, i) => i + 1).join('\n') }), el('pre', { className: 'text', textContent: file.text || t`（空文件）` }));
     body.querySelector('.numbers').setAttribute('aria-hidden', true);
   } else if (file.kind === 'image') {
     body.classList.add('picture');
     body.append(el('img', { src: `data:${file.mime};base64,${file.data}`, alt: name }));
-  } else body.append(el('p', { className: 'hint', textContent: file.kind === 'error' ? file.text : '这个文件不是文字或图片，这里看不了。' }));
+  } else body.append(el('p', { className: 'hint', textContent: file.kind === 'error' ? file.text : t`这个文件不是文字或图片，这里看不了。` }));
   peek.replaceChildren(
     el('header', {}, el('b', { textContent: name, title: path }), el('span', { className: 'about', textContent: about }),
-      el('button', { textContent: '填入', title: '把路径填进终端的输入框', onclick: () => insert(path) }),
-      el('button', { textContent: '复制路径', onclick: () => copyText(path) }),
-      el('button', { className: 'plain', title: '关闭 Esc', onclick: closeFile }, icon('close'))),
-    body, ...(file.cut ? [el('p', { className: 'hint', textContent: '文件太大，只显示了前 512 KB。' })] : []));
+      el('button', { textContent: t`填入`, title: t`把路径填进终端的输入框`, onclick: () => insert(path) }),
+      el('button', { textContent: t`复制路径`, onclick: () => copyText(path) }),
+      el('button', { className: 'plain', title: t`关闭 Esc`, onclick: closeFile }, icon('close'))),
+    body, ...(file.cut ? [el('p', { className: 'hint', textContent: t`文件太大，只显示了前 512 KB。` })] : []));
   peek.hidden = false;
 }
 
@@ -315,7 +315,7 @@ files.addEventListener('keydown', (event) => {
 });
 
 const tool = (name, title, onclick) => el('button', { title, onclick }, icon(name));
-const hiddenButton = tool('eye', '显示点开头的隐藏文件', () => {
+const hiddenButton = tool('eye', t`显示点开头的隐藏文件`, () => {
   prefs.hidden = !prefs.hidden;
   savePrefs();
   hiddenButton.setAttribute('aria-pressed', prefs.hidden);
@@ -323,10 +323,10 @@ const hiddenButton = tool('eye', '显示点开头的隐藏文件', () => {
 });
 hiddenButton.setAttribute('aria-pressed', prefs.hidden);
 files.append(
-  el('header', {}, el('b', { textContent: '文件' }),
-    tool('target', '回到终端现在的文件夹', () => { if (place) { place.root = place.cwd; loadFiles(); } }),
-    tool('unfold', '全部再展开一层', expandMore), tool('fold', '全部收起', collapseAll), hiddenButton,
-    tool('close', '关掉这一栏', () => { setFiles(false); focusActive(); })),
+  el('header', {}, el('b', { textContent: t`文件` }),
+    tool('target', t`回到终端现在的文件夹`, () => { if (place) { place.root = place.cwd; loadFiles(); } }),
+    tool('unfold', t`全部再展开一层`, expandMore), tool('fold', t`全部收起`, collapseAll), hiddenButton,
+    tool('close', t`关掉这一栏`, () => { setFiles(false); focusActive(); })),
   crumbs, tree);
 
 // 拖左边的边调宽窄

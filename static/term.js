@@ -63,9 +63,9 @@ const toastError = (error) => toast(error.message, { ms: 6000 });
 async function api(method, path, body) {
   let response;
   try {
-    response = await fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    response = await fetch(path, { method, headers: { 'Accept-Language': LANG }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new Error('连不上 WebTerm 服务');
+    throw new Error(t`连不上 WebTerm 服务`);
   }
   if (response.status === 401) location.reload(); // 登录过期，服务端会带去登录再回来
   if (!response.ok) throw Object.assign(new Error(await response.text()), { status: response.status });
@@ -91,8 +91,8 @@ function execCopy(text) {
 async function copyText(text) {
   let ok = false;
   if (navigator.clipboard) ok = await navigator.clipboard.writeText(text).then(() => true, () => false);
-  if (ok || execCopy(text)) toast(`已复制 ${[...text].length} 个字`);
-  else toast('浏览器拦住了自动复制', { button: '点一下复制', ms: 15000, onClick: () => { copyText(text); focusActive(); } });
+  if (ok || execCopy(text)) toast(t`已复制 ${[...text].length} 个字`);
+  else toast(t`浏览器拦住了自动复制`, { button: t`点一下复制`, ms: 15000, onClick: () => { copyText(text); focusActive(); } });
 }
 
 // OSC 52：tmux 里选中文字后靠它把内容交给终端。格式是「目标;base64」，内容为 ? 表示想读剪贴板，不给读。
@@ -215,7 +215,7 @@ class TermView {
     this.overlay.hidden = state === 'open' || state === 'ended';
     switch (state) {
       case 'connecting':
-        this.say('正在连接…');
+        this.say(t`正在连接…`);
         if (dial) this.dial();
         break;
       case 'open':
@@ -225,16 +225,16 @@ class TermView {
         this.syncSize();
         break;
       case 'retrying':
-        this.say('连接断了，正在重连…');
+        this.say(t`连接断了，正在重连…`);
         this.timer = setTimeout(() => this.fire('dial'), Math.min(5000, 500 * 2 ** this.attempts++));
         break;
       case 'detached':
-        this.say('已经从这个终端断开，它还在后台跑。\n按 Enter 或点一下重新接上');
+        this.say(t`已经从这个终端断开，它还在后台跑。\n按 Enter 或点一下重新接上`);
         break;
       case 'missing':
-        this.say('这个终端已经不在了（电脑重启过，或者在别处结束了）',
+        this.say(t`这个终端已经不在了（电脑重启过，或者在别处结束了）`,
           ...this.missingButtons(),
-          el('button', { textContent: '关闭', onclick: () => this.panel.close() }));
+          el('button', { textContent: t`关闭`, onclick: () => this.panel.close() }));
         break;
       case 'ended':
         this.panel.close();

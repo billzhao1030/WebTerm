@@ -208,7 +208,7 @@ async function main() {
       const { port } = new URL(origin);
       await shut(plain);
       await app.enterAddress(origin);
-      await app.wait("document.querySelector('#error b')?.textContent === '连不上' && !document.querySelector('#error').hidden", '连不上的提示');
+      await app.wait("['连不上', 'Cannot connect'].includes(document.querySelector('#error b')?.textContent) && !document.querySelector('#error').hidden", '连不上的提示');
       await app.shot('offline');
       await listen(plain, port);
       await app.wait(AT_TERMINALS(origin), '自动连上');

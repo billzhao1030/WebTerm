@@ -1,10 +1,8 @@
 # WebTerm
 
-English | [简体中文](README.zh-CN.md)
+English | [Chinese](README.zh-CN.md)
 
 Terminals in your browser, with desktop apps for Mac, Windows and Linux. The shells run on a Linux machine, you open them from any other computer, and they stay alive after you close the window.
-
-The interface is in Chinese only for now. This page gives the Chinese labels where you need them.
 
 ![WebTerm](docs/screenshot.png)
 
@@ -13,6 +11,7 @@ The interface is in Chinese only for now. This page gives the Chinese labels whe
 - A directory tree on the right follows your `cd`, and a click on a file shows its content.
 - Full-screen programs (vim, htop, Claude Code) work as usual.
 - Fonts, size, weight, colours and shortcuts are all configurable. Chinese text uses a Kai typeface by default.
+- The interface is available in English and Chinese. It follows your browser, and you can switch in Settings → Appearance → Language.
 
 ## Install the server
 
@@ -63,25 +62,25 @@ There is no package for phones and tablets. Open the page in a browser and add i
 ## Using the page
 
 - **Input box**: Enter runs the command and Shift+Enter adds a line. ↑ ↓ go through history; type a few letters first to see only commands that start with them. Tab completes commands and file names, and Ctrl+L clears the screen. Chinese input methods work.
-- **Cards**: a green dot means success, a red dot means failure (with the exit code), and a grey dot means you stopped it. The duration is on the right. Hover to copy the output (复制输出) or run the command again (再来一次). Output over 40 lines is folded; click to expand it. Each command keeps up to 5000 lines and each terminal up to 200 cards.
+- **Cards**: a green dot means success, a red dot means failure (with the exit code), and a grey dot means you stopped it. The duration is on the right. Hover for Copy output and Run again, which puts the command back in the input box. Output over 40 lines is folded; click to expand it. Each command keeps up to 5000 lines and each terminal up to 200 cards.
 - **While a command runs**, your keys go straight to it (passwords, y/n, Ctrl+C) and its output streams into the card.
-- **Full-screen programs** (Claude Code, nano, less, htop, ssh) switch to a classic terminal view and return to cards when they exit. If the guess is wrong, switch by hand with 原样显示 at the bottom right.
+- **Full-screen programs** (Claude Code, nano, less, htop, ssh) switch to a classic terminal view and return to cards when they exit. If the guess is wrong, switch by hand with Raw view at the bottom right.
 - **Sidebar**: lists every terminal. A green dot means a program is running, and a faded entry is running in the background without a tab; click it to open it. tmux sessions you started yourself appear at the bottom. You can attach to them, and closing the tab does not end them. The sidebar can shrink to a narrow strip, and you can drag its edge to resize it.
-- **Files**: open the directory tree with 文件 at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images, read-only). Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for 进入, which runs `cd` in the terminal, and 填入, which puts the path in the input box, or hands it to the running program, such as Claude Code.
+- **Files**: open the directory tree with Files at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images, read-only). Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for two buttons: Enter runs `cd` in the terminal, and Insert puts the path in the input box, or hands it to the running program, such as Claude Code.
 - **Rename**: double-click a name in the sidebar or on a tab, or press F2. This renames the tmux session itself without disturbing what runs in it, and the page also follows a `tmux rename-session` from the command line. tmux cannot use `.`, `:`, `$` or a backslash, so they become underscores, and names must be unique. Terminals you have not named show their directory; clear a name to go back to that.
-- **tmux sessions**: right-click a name in the sidebar, or click ⋯, to attach (接上), detach (断开), rename (改名) or delete (删除) a session, or to copy its attach command (复制 attach 命令) for use in another terminal. Deleting asks first.
-- **Closing ends the terminal.** You have a few seconds to undo (撤销). If a program is still running, you are asked whether to end it or leave it in the background.
-- **Splits**: drag a tab, or a terminal from the sidebar, to the left, right, top or bottom edge of another terminal. Drop it in the middle to group them as tabs, or hold **Shift** while dragging to make a floating window. Drag the dividers to resize. The 排列 menu arranges everything side by side, stacked, in a grid or as one group. The two small icons at the top right of each group open a new terminal to the right or below.
+- **tmux sessions**: right-click a name in the sidebar, or click ⋯, to attach, detach, rename or delete a session, or to copy its attach command for use in another terminal. Deleting asks first.
+- **Closing ends the terminal.** You have a few seconds to click Undo. If a program is still running, you are asked whether to end it or leave it in the background.
+- **Splits**: drag a tab, or a terminal from the sidebar, to the left, right, top or bottom edge of another terminal. Drop it in the middle to group them as tabs, or hold **Shift** while dragging to make a floating window. Drag the dividers to resize. The Arrange menu arranges everything side by side, stacked, in a grid or as one group. The two small icons at the top right of each group open a new terminal to the right or below.
 - The layout is stored on the server, so another device shows the same thing. Only the page you are using saves it.
 
 ## Settings
 
-Click 设置 at the bottom left. Changes apply at once, and each device keeps its own settings.
+Click Settings at the bottom left. Changes apply at once, and each device keeps its own settings.
 
-- **Appearance** (外观): theme (six choices, including one that follows the system), accent colour, density and corner radius.
-- **Fonts** (字体): separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
-- **Terminal** (终端): where new terminals start, when output folds, how long you can undo a close, and the cursor.
-- **Shortcuts** (快捷键): click one and press the new keys. If they were already in use, the other action loses them.
+- **Appearance**: language (English, Chinese, or Match browser), theme (six choices, including one that follows the system), accent colour, density and corner radius.
+- **Fonts**: separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
+- **Terminal**: where new terminals start, when output folds, how long you can undo a close, and the cursor.
+- **Shortcuts**: click one and press the new keys. If they were already in use, the other action loses them.
 - **App**: download the desktop app or, inside the app, switch to another computer.
 
 SF Mono belongs to Apple and cannot be shipped with the page. The Mac app and Safari can use it directly. Other browsers need it installed from https://developer.apple.com/fonts/ and show JetBrains Mono until then.
@@ -108,7 +107,7 @@ Ctrl+W, Ctrl+T and Ctrl+N belong to the browser and a page cannot take them over
 |---|---|---|
 | Browser closed, laptop asleep, network lost, WebTerm service restarted | Still running | Reconnects by itself, or comes back when you open it again, cards included |
 | × on a tab, or `exit` | Ended | The tab closes |
-| The server machine rebooted | **Gone** | The layout stays, and 重新打开 reopens a terminal in the same directory |
+| The server machine rebooted | **Gone** | The layout stays, and Reopen starts a new terminal in the same directory |
 
 Anything you type while disconnected is dropped, not queued, so nothing runs unexpectedly after a reconnect.
 
@@ -151,7 +150,7 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 
 ```bash
 python3 tests/test_server.py    # server, about 10 seconds
-python3 tests/e2e.py            # the page in headless Chrome, five groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/e2e.py            # the page in headless Chrome, six groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 

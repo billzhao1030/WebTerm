@@ -75,6 +75,9 @@ button.danger { background: var(--red); color: #fff; }
 input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; background: var(--term); border: 1px solid var(--accent); border-radius: 5px; padding: 0 5px; outline: 0; user-select: text; -webkit-user-select: text; }
 #side footer { display: flex; gap: 2px; } #side footer button { flex: 1; justify-content: center; gap: 5px; padding: 6px 2px; white-space: nowrap; background: none; }
 #files-btn[aria-pressed=true], #files header button[aria-pressed=true] { color: var(--accent) !important; }
+/* 英文字长，侧栏拖窄了就只留字 */
+#side footer { container-type: inline-size; } .rail #side footer { container-type: normal; }
+@container (max-width: 205px) { :root:lang(en) #side footer .icon { display: none; } }
 #side footer button:hover { background: var(--button); }
 #side-edge { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; z-index: 5; cursor: col-resize; }
 
@@ -106,7 +109,7 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 .node:hover { background-color: var(--button); } .node:focus { outline: 1px solid var(--accent); outline-offset: -1px; } .node.peeking { background-color: var(--hover); }
 .node .icon { width: 14px; height: 14px; color: var(--dim); } .node .icon:first-child { width: 12px; } .node.dir .icon + .icon { color: var(--accent); fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 .node .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; } .node.dir .name { font-weight: 550; }
-.node.here .name { flex: none; max-width: 60%; color: var(--accent); } .node.here .about { margin-left: auto; } .node.here .name + .about::before { content: "你在这里 · "; }
+.node.here .name { flex: none; max-width: 60%; color: var(--accent); } .node.here .about { margin-left: auto; } .node.here .name + .about::before { content: "你在这里 · "; } :root:lang(en) .node.here .name + .about::before { content: "You are here · "; }
 .node .about, #peek .about { flex: none; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .node .acts { display: none; gap: 3px; } .node .acts button { padding: 0 7px; font-size: 11px; background: var(--menu); border-color: var(--line); } .node .acts button:hover { background: var(--accent); color: var(--on-accent, #fff); }
 .node:hover .acts, .node:focus .acts { display: flex; } .node:hover .about, .node:focus .about { display: none; }

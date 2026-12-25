@@ -30,13 +30,13 @@ button.main { background: var(--accent); border-color: transparent; color: #fff;
 </head>
 <body>
 <main>
-  <header><img src="icon.png" alt=""><div><h1>WebTerm</h1><p>连到跑着 WebTerm 的那台电脑</p></div></header>
+  <header><img src="icon.png" alt=""><div><h1>WebTerm</h1><p data-en="Connect to the computer that runs WebTerm">连到跑着 WebTerm 的那台电脑</p></div></header>
   <div id="error" class="note bad" role="alert" hidden><b></b><p></p></div>
   <div id="cert" class="note" hidden><b></b><p></p><code></code><button id="trust"></button></div>
-  <label for="address">地址</label>
-  <form><input id="address" spellcheck="false" autocomplete="off" placeholder="192.168.1.20 或 https://…" autofocus><button class="main">连接</button></form>
-  <p>填 IP 或机器名就行，端口不写就是 8822。</p>
-  <div id="recent" hidden><p>连过的</p></div>
+  <label for="address" data-en="Address">地址</label>
+  <form><input id="address" spellcheck="false" autocomplete="off" placeholder="192.168.1.20, https://…" autofocus><button class="main" data-en="Connect">连接</button></form>
+  <p data-en="An IP address or a machine name is enough. The port is 8822 unless you give one.">填 IP 或机器名就行，端口不写就是 8822。</p>
+  <div id="recent" hidden><p data-en="Recent">连过的</p></div>
 </main>
 <script src="connect.js"></script>
 </body>

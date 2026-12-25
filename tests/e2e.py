@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "english": (23,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -165,7 +165,7 @@ class Run:
         self.chrome = subprocess.Popen(
             ["google-chrome", "--headless=new", f"--user-data-dir={self.tmp / 'chrome'}", "--remote-debugging-port=0",
              "--host-resolver-rules=MAP webterm 127.0.0.1", "--password-store=basic", "--no-first-run",
-             "--no-default-browser-check", "--disable-extensions", "--window-size=1440,900", "about:blank"],
+             "--no-default-browser-check", "--disable-extensions", "--accept-lang=zh-CN", "--window-size=1440,900", "about:blank"],
             env={**os.environ, "TMPDIR": str(self.tmp)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         f = self.tmp / "chrome/DevToolsActivePort"
         end = time.time() + 15
@@ -228,7 +228,7 @@ class Run:
         return name
 
     def type(self, name, line):
-        self.p.click(term(name) + " textarea[aria-label=命令]")
+        self.p.click(term(name) + " .composer textarea")
         self.p.text(line)
         self.p.key("Enter")
 
@@ -293,7 +293,7 @@ class Run:
         assert self.p.js(f"{view(self.a)}.atEnd()"), "运行命令后要回到最底下"
 
     def t02_chinese_ime_and_multiline(self):
-        self.p.click(term(self.a) + " textarea[aria-label=命令]")
+        self.p.click(term(self.a) + " .composer textarea")
         self.p.text("echo ")
         self.p.cdp("Input.imeSetComposition", text="ni hao", selectionStart=6, selectionEnd=6)
         self.p.cdp("Input.insertText", text="你好终端")
@@ -305,7 +305,7 @@ class Run:
         self.p.wait(f"{last(self.a)}.querySelector('.output').innerText.trim()==='一\\n二'", "多行命令")
 
     def t03_history_and_completion(self):
-        self.p.click(term(self.a) + " textarea[aria-label=命令]")
+        self.p.click(term(self.a) + " .composer textarea")
         self.p.text("git")
         self.p.key("ArrowUp")
         self.until(lambda: self.value(self.a) == "git status", "↑ 找到以 git 开头的历史")
@@ -380,13 +380,13 @@ class Run:
         x, y, w, h = self.p.js(f"(r=>[r.x,r.y,r.width,r.height])({last(self.a)}.querySelector('.line').getBoundingClientRect())")
         self.p.drag(x + 1, y + h / 2, x + 140, y + h / 2)
         self.p.key("c", CTRL, ["copy"])
-        self.p.click(term(self.b) + " textarea[aria-label=命令]")
+        self.p.click(term(self.b) + " .composer textarea")
         self.p.key("v", CTRL, ["paste"])
         self.until(lambda: self.value(self.b).startswith("COPYME_2_端"), "选中的文字粘到另一个终端")
         self.clear_input(self.b)
         self.p.js(f"[...{last(self.a)}.querySelectorAll('button')].find(b=>b.textContent==='复制输出').id='copy-it'")
         self.p.click("#copy-it")
-        self.p.click(term(self.b) + " textarea[aria-label=命令]")
+        self.p.click(term(self.b) + " .composer textarea")
         self.p.key("v", CTRL, ["paste"])
         self.until(lambda: self.value(self.b).strip() == "COPYME_2_端", "「复制输出」")
         self.clear_input(self.b)
@@ -810,6 +810,72 @@ class Run:
         self.p.key("e", ALT)
         self.p.wait("document.querySelector('#files').hidden", "Alt+E 关掉")
         assert self.focused_input(self.a)
+
+    def t23_english(self):
+        """设置里换成 English：页面重新载入，走一遍所有地方，一个汉字都不该剩；换回中文也行。"""
+        CJK = "/[\\u4e00-\\u9fff]/"
+        self.p.wait("window.webterm.views.size>0", "第一个终端")
+        self.a = self.p.js("[...window.webterm.views.keys()][0]")
+        self.ready(self.a)
+        left = {}
+        def clean(where):
+            self.shot("en-" + where)
+            found = self.p.js("""[...document.querySelectorAll('body *')].filter(n=>n.checkVisibility()).flatMap(n=>
+              [...[...n.childNodes].filter(c=>c.nodeType===3).map(c=>c.data), n.title, n.placeholder, n.getAttribute('aria-label')])
+              .filter(s=>s&&%s.test(s)&&!s.includes('永和九年')&&s!=='简体中文'&&!s.includes('项目 文件夹'))""" % CJK)
+            if found:
+                left[where] = found
+        def pick(lang):
+            self.p.click("#settings-btn")
+            self.p.wait("document.querySelector('#settings').open", "设置打开")
+            self.p.click("#settings [data-page=look]")
+            self.p.click(f"#settings [data-set='lang={lang}']")
+            self.p.wait(f"document.documentElement.lang.startsWith('{lang}')&&!!document.querySelector('#settings[open]')", f"换成 {lang}，还停在设置里")
+        assert self.p.js("document.documentElement.lang") == "zh-CN", "跟随浏览器"
+        pick("en")
+        for page in ("look", "font", "term", "keys", "app"):
+            self.p.click(f"#settings [data-page={page}]")
+            clean("settings-" + page)
+        self.p.key("Escape")
+        self.ready(self.a)
+        for line, shown in (("seq 60", "Show 36 more lines above"), ("false", "Failed, exit code 1"), ("sleep 1.2", "1.2 s")):
+            self.type(self.a, line)
+            self.p.wait(f"document.body.innerText.includes({json.dumps(shown)})", shown)
+            self.p.wait(mode_is(self.a, "idle"), "跑完")
+        self.type(self.a, "sleep 30")
+        self.p.wait("document.body.innerText.includes('keys go straight to it')", "运行中的说明")
+        clean("running")
+        self.p.click(term(self.a) + " .stop")
+        self.p.wait("document.body.innerText.includes('Stopped')", "停下")
+        tmux("new-session", "-d", "-s", "mine", "bash --norc", sock=OUT)
+        self.p.wait("!!" + side("tmux:mine"), "自己的 tmux")
+        self.p.key("e", ALT)
+        self.p.wait("document.querySelectorAll('.tree .node').length>1", "文件栏")
+        self.p.js("document.querySelector('.tree').click()")
+        clean("files")
+        self.p.click("#arrange-btn")
+        clean("arrange")
+        self.p.js("showRowMenu('tmux:mine',60,200)")
+        clean("row-menu")
+        self.p.click("#row-menu [data-menu=kill]")
+        self.p.wait("!!document.querySelector('dialog.ask')", "先问")
+        clean("ask")
+        self.p.click("dialog.ask button[value=cancel]")
+        error = self.p.js("api('POST','/api/file',{path:'/root/x'}).catch(e=>e.message)")
+        assert error == "No permission", f"服务端的话也是英文：{error}"
+        self.new()
+        self.p.js("document.querySelector('.dv-active-group .dv-active-tab .tab button').click()")
+        self.p.wait("document.querySelector('#toast').innerText.includes('Terminal closed')", "关闭的提示")
+        clean("closed")
+        self.p.js("document.querySelector('#toast button').click()")
+        assert not left, left
+        fits = "(f=>f.scrollWidth<=f.clientWidth&&[...f.children].every(b=>b.scrollWidth<=b.clientWidth+1))(document.querySelector('#side footer'))"
+        for width in (180, 200, 232):
+            self.p.js(f"setPrefs({{side:{width}}});true")
+            self.p.wait(fits, f"侧栏 {width}px 时底下的按钮放得下")
+            self.shot(f"en-side-{width}")
+        pick("zh")
+        assert self.p.js("document.querySelector('#new').innerText").startswith("新建终端")
 
     def t16_arrange(self):
         self.ready(self.a)

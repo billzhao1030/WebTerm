@@ -3,14 +3,14 @@
 // ---------- 分屏 ----------
 
 function createTab() {
-  const title = el('span', { title: '双击改名' });
+  const title = el('span', { title: t`双击改名` });
   const close = el('button', {}, icon('close'));
   close.onpointerdown = (event) => event.preventDefault(); // 不然会被当成开始拖标签
   return {
     element: el('div', { className: 'tab' }, title, close),
     init({ title: text, api: panelApi }) {
       title.textContent = text;
-      close.title = panelApi.component === 'term' ? '关闭标签（这是你自己 tmux 里的，会继续跑）' : '关闭并结束这个终端';
+      close.title = panelApi.component === 'term' ? t`关闭标签（这是你自己 tmux 里的，会继续跑）` : t`关闭并结束这个终端`;
       close.onclick = (event) => { event.stopPropagation(); closeTab(panelApi.id); };
       title.ondblclick = () => renameInline(title, dock.getPanel(panelApi.id).view.content.name);
       panelApi.onDidTitleChange(({ title: next }) => { if (!title.renaming) title.textContent = next; });
@@ -23,7 +23,7 @@ function createGroupActions(group) {
     el('button', { title, onclick: () => createSession({ referenceGroup: group, direction }) }, icon(name));
   return {
     element: el('div', { className: 'group-actions' },
-      split('right', 'right', '在右边新建一个终端'), split('below', 'below', '在下面新建一个终端')),
+      split('right', 'right', t`在右边新建一个终端`), split('below', 'below', t`在下面新建一个终端`)),
     init() {},
     dispose() {},
   };
@@ -41,13 +41,13 @@ function createDock() {
     defaultRenderer: 'always', // 切标签时不把终端从页面上摘下来
     defaultTabComponent: 'tab',
     createComponent: ({ name }) => {
-      if (!Object.hasOwn(VIEWS, name)) throw new Error(`不认识的面板类型 ${name}`);
+      if (!Object.hasOwn(VIEWS, name)) throw new Error(t`不认识的面板类型 ${name}`);
       return new VIEWS[name]();
     },
     createTabComponent: createTab,
     createRightHeaderActionComponent: createGroupActions,
     createWatermarkComponent: () => ({
-      element: el('div', { className: 'empty', textContent: '点左边的「新建终端」开一个。\n关掉浏览器它也一直在，点 × 才会结束。' }),
+      element: el('div', { className: 'empty', textContent: t`点左边的「新建终端」开一个。\n关掉浏览器它也一直在，点 × 才会结束。` }),
       init() {},
     }),
   });
@@ -113,16 +113,16 @@ async function createSession(position) {
 // ---------- 排列 ----------
 
 const ARRANGE = {
-  columns: { label: '左右并排', columns: (n) => n },
-  rows: { label: '上下并排', columns: () => 1 },
-  grid: { label: '铺成网格', columns: (n) => Math.ceil(Math.sqrt(n)) },
-  tabs: { label: '合成一组标签', columns: null },
+  columns: { label: t`左右并排`, columns: (n) => n },
+  rows: { label: t`上下并排`, columns: () => 1 },
+  grid: { label: t`铺成网格`, columns: (n) => Math.ceil(Math.sqrt(n)) },
+  tabs: { label: t`合成一组标签`, columns: null },
 };
 
 // 把所有开着的终端重新排好。先合成一组再切开，结果只看终端的先后，和原来怎么摆无关
 function arrange({ columns }) {
   const { panels, activePanel } = dock;
-  if (panels.length < 2) return toast('先多开几个终端，再来排列');
+  if (panels.length < 2) return toast(t`先多开几个终端，再来排列`);
   for (const panel of panels.slice(1)) panel.api.moveTo({ group: panels[0].group });
   if (columns) {
     const across = columns(panels.length);
@@ -146,7 +146,7 @@ function renderArrange() {
       button.dataset.arrange = key;
       return button;
     })),
-    el('p', { textContent: '也可以直接拖：把标签，或者左边列表里的终端，拖到另一个终端的左、右、上、下边缘再松手，就停在那一边；拖到中间就合成一组。中间的分隔线能拖着调大小。' }));
+    el('p', { textContent: t`也可以直接拖：把标签，或者左边列表里的终端，拖到另一个终端的左、右、上、下边缘再松手，就停在那一边；拖到中间就合成一组。中间的分隔线能拖着调大小。` }));
 }
 
 // ---------- 关闭 ----------
@@ -163,12 +163,12 @@ async function closeTab(id) {
   await refreshSessions();
   const session = sessions.find((s) => s.name === address);
   if (session && !SHELLS.has(session.command)) {
-    const answer = await ask(`「${session.command}」还在跑`, '关掉这个终端，它就会停下来。',
-      [['end', '结束它', 'danger'], ['keep', '留在后台继续跑'], ['cancel', '取消']]);
+    const answer = await ask(t`「${session.command}」还在跑`, t`关掉这个终端，它就会停下来。`,
+      [['end', t`结束它`, 'danger'], ['keep', t`留在后台继续跑`], ['cancel', t`取消`]]);
     if (answer === 'cancel') return focusActive();
     dock.getPanel(id)?.api.close();
     if (answer === 'end') await endSession(address);
-    else toast('它在后台继续跑，点左边列表里的名字就能再打开', { ms: 5000 });
+    else toast(t`它在后台继续跑，点左边列表里的名字就能再打开`, { ms: 5000 });
     await refreshSessions();
     return;
   }
@@ -179,7 +179,7 @@ async function closeTab(id) {
   const undo = () => { clearTimeout(doomed.get(address)); doomed.delete(address); openSession(address, undefined, session); };
   doomed.set(address, setTimeout(() => endSession(address), seconds * 1000));
   renderSide();
-  toast('终端已关闭', { button: '撤销', onClick: undo, ms: seconds * 1000 - 200 });
+  toast(t`终端已关闭`, { button: t`撤销`, onClick: undo, ms: seconds * 1000 - 200 });
 }
 
 async function endSession(address) {
@@ -210,13 +210,17 @@ function ask(title, text, choices) {
 
 // ---------- 布局 ----------
 
-let saveTimer;
+let saveTimer; // 有值表示改了还没存
 function saveLayoutSoon() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    // 别的设备上开着没人看的旧页面不该盖掉这边的布局
-    if (document.hasFocus()) api('PUT', '/api/layout', dock.toJSON()).catch(toastError);
-  }, 400);
+  saveTimer = setTimeout(saveLayout, 400);
+}
+async function saveLayout() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  // 别的设备上开着没人看的旧页面不该盖掉这边的布局
+  if (document.hasFocus()) await api('PUT', '/api/layout', dock.toJSON()).catch(toastError);
 }
 
 async function loadLayout() {
@@ -234,7 +238,7 @@ async function loadLayout() {
     } catch (error) {
       console.error(error);
       replaceDock();
-      toast('上次的布局读不出来，从空白开始', { ms: 6000 });
+      toast(t`上次的布局读不出来，从空白开始`, { ms: 6000 });
     }
   }
   dock.onDidLayoutChange(saveLayoutSoon);
@@ -252,10 +256,10 @@ const rows = new Map(); // 终端地址 → 那一行。留着反复用，刷新
 
 function age(created) {
   const minutes = Math.floor((Date.now() / 1000 - created) / 60);
-  if (minutes < 1) return '刚开';
-  if (minutes < 60) return `开了 ${minutes} 分钟`;
-  if (minutes < 48 * 60) return `开了 ${Math.floor(minutes / 60)} 小时`;
-  return `开了 ${Math.floor(minutes / 1440)} 天`;
+  if (minutes < 1) return t`刚开`;
+  if (minutes < 60) return t`开了 ${minutes} 分钟`;
+  if (minutes < 48 * 60) return t`开了 ${Math.floor(minutes / 60)} 小时`;
+  return t`开了 ${Math.floor(minutes / 1440)} 天`;
 }
 
 function createRow(address) {
@@ -263,8 +267,8 @@ function createRow(address) {
   const badge = el('span', { className: 'badge' });
   const name = el('span', { className: 'name' });
   const info = el('span', { className: 'info' });
-  const rename = el('button', { title: '改名', onclick: (event) => { event.stopPropagation(); renameInline(name, address); } }, icon('pencil'));
-  const more = el('button', { title: '更多', onclick: (event) => { event.stopPropagation(); showRowMenu(address, event.clientX, event.clientY); } }, icon('more'));
+  const rename = el('button', { title: t`改名`, onclick: (event) => { event.stopPropagation(); renameInline(name, address); } }, icon('pencil'));
+  const more = el('button', { title: t`更多`, onclick: (event) => { event.stopPropagation(); showRowMenu(address, event.clientX, event.clientY); } }, icon('more'));
   rename.dataset.act = 'rename';
   more.dataset.act = 'more';
   row.dataset.session = address;
@@ -293,7 +297,7 @@ function createRow(address) {
     const busy = command && !SHELLS.has(command) ? command : view?.running;
     if (!name.renaming) name.textContent = label;
     badge.textContent = [...label][0] ?? '';
-    info.textContent = gone ? '已经不在了' : [busy ? `${busy} 在跑` : shortPath(where), !panel && '后台', windows > 1 && `${windows} 个窗口`].filter(Boolean).join(' · ');
+    info.textContent = gone ? t`已经不在了` : [busy ? t`${busy} 在跑` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
     row.title = [label, shortPath(where), created && age(created)].filter(Boolean).join('\n');
     row.classList.toggle('busy', Boolean(busy));
     row.classList.toggle('away', !panel);
@@ -327,17 +331,17 @@ function renderSide() {
     });
     const list = $('#sessions');
     if (nodes.length !== list.children.length || nodes.some((node, i) => node !== list.children[i])) list.replaceChildren(...nodes);
-    $('#new').title = `新建终端 ${chordLabel(keyFor('new'))}`;
+    $('#new').title = `${t`新建终端`} ${chordLabel(keyFor('new'))}`;
     $('#new kbd').textContent = chordLabel(keyFor('new'));
-    $('#settings-btn').title = `设置 ${chordLabel(keyFor('settings'))}`;
-    $('#files-btn').title = `看文件夹里有什么 ${chordLabel(keyFor('files'))}`;
-    $('#side-btn').title = `${prefs.rail ? '展开' : '收起'}侧栏 ${chordLabel(keyFor('side'))}`;
+    $('#settings-btn').title = `${t`设置`} ${chordLabel(keyFor('settings'))}`;
+    $('#files-btn').title = `${t`看文件夹里有什么`} ${chordLabel(keyFor('files'))}`;
+    $('#side-btn').title = `${prefs.rail ? t`展开侧栏` : t`收起侧栏`} ${chordLabel(keyFor('side'))}`;
     const active = dock.activePanel?.view.content;
     document.title = active ? `${active.label} — WebTerm` : 'WebTerm';
     followFiles();
   });
 }
-const sideHeading = el('h3', { textContent: '你自己的 tmux 会话' });
+const sideHeading = el('h3', { textContent: t`你自己的 tmux 会话` });
 
 let refreshing;
 function refreshSessions({ quiet = false } = {}) {
@@ -399,11 +403,11 @@ function showRowMenu(address, x, y) {
   };
   const menu = $('#row-menu');
   menu.replaceChildren(...[
-    item('open', panel ? '切到它' : own ? '打开' : '接上（attach）', () => openSession(address, undefined, session)),
-    session && panel && item('detach', own ? '关掉标签，留在后台' : '断开（detach），它继续跑', () => panel.api.close()),
-    session && item('rename', '改名', () => (prefs.rail && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))),
-    session && !own && item('copy', '复制 attach 命令', () => copyText(session.attach)),
-    item('kill', own ? '结束' : '删除这个 tmux 会话', () => closeSession(address), 'danger'),
+    item('open', panel ? t`切到它` : own ? t`打开` : t`接上（attach）`, () => openSession(address, undefined, session)),
+    session && panel && item('detach', own ? t`关掉标签，留在后台` : t`断开（detach），它继续跑`, () => panel.api.close()),
+    session && item('rename', t`改名`, () => (prefs.rail && panel ? renameInline(panel.view.tab.element.querySelector('span'), address) : renameInline(name, address))),
+    session && !own && item('copy', t`复制 attach 命令`, () => copyText(session.attach)),
+    item('kill', own ? t`结束` : t`删除这个 tmux 会话`, () => closeSession(address), 'danger'),
   ].filter(Boolean));
   menu.hidden = false;
   menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
@@ -429,10 +433,10 @@ async function closeSession(address) {
   const session = sessions.find((s) => s.name === address);
   if (!session) return;
   const busy = !SHELLS.has(session.command);
-  const inside = [busy && `「${session.command}」还在跑，会一起停掉。`, session.windows > 1 && `里面有 ${session.windows} 个窗口。`].filter(Boolean).join('');
+  const inside = [busy && t`「${session.command}」还在跑，会一起停掉。`, session.windows > 1 && t`里面有 ${session.windows} 个窗口。`].filter(Boolean).join('');
   const answer = await (session.own
-    ? ask(busy ? `结束「${session.command}」？` : '结束这个终端？', '它现在在后台，结束以后找不回来。', [['end', '结束它', 'danger'], ['cancel', '取消']])
-    : ask(`删除 tmux 会话「${bareName(address)}」？`, `${inside}删掉以后找不回来。`, [['end', '删除', 'danger'], ['cancel', '取消']]));
+    ? ask(busy ? t`结束「${session.command}」？` : t`结束这个终端？`, t`它现在在后台，结束以后找不回来。`, [['end', t`结束它`, 'danger'], ['cancel', t`取消`]])
+    : ask(t`删除 tmux 会话「${bareName(address)}」？`, t`${inside}删掉以后找不回来。`, [['end', t`删除`, 'danger'], ['cancel', t`取消`]]));
   if (answer === 'end') await endSession(address);
 }
 
@@ -456,7 +460,7 @@ function renameInline(node, address) {
     if (save && wanted !== (isAuto(bare) && isOwn(address) ? '' : bare) && (wanted || isOwn(address))) {
       try {
         const { name } = await api('PATCH', `/api/sessions/${encodeURIComponent(address)}`, { name: wanted });
-        if (wanted && bareName(name) !== wanted) toast(`tmux 的名字里有些字不能用，改成了「${bareName(name)}」`, { ms: 5000 });
+        if (wanted && bareName(name) !== wanted) toast(t`tmux 的名字里有些字不能用，改成了「${bareName(name)}」`, { ms: 5000 });
         await refreshing; // 正在路上的那次可能还是旧名字
         await refreshSessions(); // 开着的终端在这里换成新名字
       } catch (error) {
@@ -536,6 +540,11 @@ const ACTIONS = {
   settings: () => openSettings(),
 };
 
+$('#new span').textContent = t`新建终端`;
+$('#arrange-btn span').textContent = t`排列`;
+$('#files-btn span').textContent = t`文件`;
+$('#settings-btn span').textContent = t`设置`;
+$('#arrange-btn').title = t`左右并排、上下并排、网格`;
 $('#new').prepend(icon('plus'));
 $('#arrange-btn').prepend(icon('panels'));
 $('#settings-btn').prepend(icon('gear'));

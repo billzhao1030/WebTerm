@@ -4,13 +4,14 @@
 
 浏览器里的终端，也有 Mac、Windows、Linux 的桌面 App。终端跑在一台 Linux 电脑上，你从别的电脑打开，关掉窗口它也一直在。
 
-![WebTerm](docs/screenshot.png)
+![WebTerm](docs/screenshot.zh-CN.png)
 
 - 每条命令是一张卡片：成功还是失败、跑了多久一眼看到，输出能折叠、能复制。
 - 开很多个，拖着分屏，每个都能起名字。换一台设备打开还是原来的布局。
 - 右边能打开一棵目录树，跟着你的 `cd` 走，点文件就能看内容。
 - 占满屏幕的程序（vim、htop、Claude Code）照常用。
 - 字体、字号、粗细、配色、快捷键都能改，中文默认楷体。
+- 界面有中文和英文，默认跟随浏览器，在「设置 → 外观 → 语言」里换。
 
 ## 装服务器
 
@@ -85,7 +86,7 @@ python3 server.py       # 先试试：http://127.0.0.1:8822/
 
 左下角「设置」，改了马上生效，每台设备各存各的。
 
-- **外观**：主题（六种，含跟随系统）、强调色、疏密、圆角。
+- **外观**：语言（跟随浏览器、简体中文、English）、主题（六种，含跟随系统）、强调色、疏密、圆角。
 - **字体**：英文和中文分开选，也能自己填这台设备上装了的字体名；字号、粗细、行距、连字。
 - **终端**：新终端开在哪、多少行折叠、撤销留几秒、光标。
 - **快捷键**：点一下再按新的组合就改好了，撞了会从原来那个动作拿走。
@@ -160,7 +161,7 @@ Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 
 
 ```bash
 python3 tests/test_server.py    # 服务端，约 10 秒
-python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，五组并行，约 30 秒（要 pip install websocket-client）
+python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，六组并行，约 30 秒（要 pip install websocket-client）
 cd app && npm ci && npm test    # 桌面 App，没有屏幕的机器上用 node test/app.js --headless
 ```
 

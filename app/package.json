@@ -41,7 +41,7 @@
       "identity": "-",
       "hardenedRuntime": false,
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "用来连接你局域网里跑着 WebTerm 的电脑。"
+        "NSLocalNetworkUsageDescription": "Connects to the computer on your network that runs WebTerm. 用来连接你局域网里跑着 WebTerm 的电脑。"
       }
     },
     "win": {

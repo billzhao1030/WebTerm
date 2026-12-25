@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shlex
 import socket
 import subprocess
@@ -112,7 +113,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         cls.tmp.cleanup()
 
     async def asyncSetUp(self):
-        self.http = aiohttp.ClientSession(f"http://{self.host}", headers={"Origin": f"http://{self.host}"})
+        self.http = aiohttp.ClientSession(f"http://{self.host}", headers={"Origin": f"http://{self.host}", "Accept-Language": "zh-CN"})
         self.addAsyncCleanup(self.http.close)
 
     async def create(self, **body):
@@ -395,6 +396,26 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r.status, 204)
         self.assertNotIn(address, await self.sessions())
         self.assertEqual(await self.create(name="重开 #(x)"), "重开 #(x)")
+
+    async def test_every_string_is_translated(self):
+        static = Path(server.__file__).parent / "static"
+        used, bare = set(), []
+        for name in ("prefs", "term", "cards", "files", "app", "settings"):
+            for number, line in enumerate((static / f"{name}.js").read_text().splitlines(), 1):
+                code = re.sub(r"(^|\s)(//|/\*)\s.*", "", line)
+                used |= {re.sub(r"\$\{[^}]*\}", "{}", text) for text in re.findall(r"\bt`([^`]*)`", code)}
+                left = re.sub(r"\bt`[^`]*`|'(简体中文|语言 / Language|中|W0中|mmiiWl0中)'|/\S*[，。]\S*/", "", code)
+                bare += [f"{name}.js:{number} {left.strip()}"] if re.search(r"[\u4e00-\u9fff]", left) else []
+        self.assertEqual(bare, [], "这几句没有用 t`…`")
+        table = (static / "i18n.js").read_text().split("const EN = {")[1].split("\n};")[0]
+        table = re.sub(r"(?m)^\s*//.*", "", table)
+        translated = set(re.findall(r"'([^']*)':\s", table))
+        self.assertEqual((used - translated, translated - used), (set(), set()), "（没翻的，多余的）")
+
+    async def test_errors_follow_the_language(self):
+        for language, wanted in (("zh-CN,zh;q=0.9", "没有权限看"), ("en", "No permission"), ("", "No permission")):
+            async with self.http.post("/api/dirs", json={"paths": ["/root"]}, headers={"Accept-Language": language}) as r:
+                self.assertIn(wanted, json.dumps(await r.json(), ensure_ascii=False))
 
     async def test_attach_command(self):
         tmux("new-session", "-d", "-s", "it's 我", sock=OUTSIDE_SOCKET)

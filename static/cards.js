@@ -28,10 +28,10 @@ const ownLabel = (name, cwd) => isAuto(name) ? shortPath(cwd).split('/').at(-1) 
 
 function duration(seconds) {
   if (seconds < 0.1) return '';
-  if (seconds < 10) return `${seconds.toFixed(1)} 秒`;
-  if (seconds < 60) return `${Math.round(seconds)} 秒`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分 ${Math.round(seconds % 60)} 秒`;
-  return `${Math.floor(seconds / 3600)} 小时 ${Math.floor(seconds % 3600 / 60)} 分`;
+  if (seconds < 10) return t`${seconds.toFixed(1)} 秒`;
+  if (seconds < 60) return t`${Math.round(seconds)} 秒`;
+  if (seconds < 3600) return t`${Math.floor(seconds / 60)} 分 ${Math.round(seconds % 60)} 秒`;
+  return t`${Math.floor(seconds / 3600)} 小时 ${Math.floor(seconds % 3600 / 60)} 分`;
 }
 
 // ---------- 把终端输出变成网页文字 ----------
@@ -154,8 +154,8 @@ class Card {
     this.element = el('article', { className: 'card' },
       el('header', {}, el('span', { className: 'mark' }), this.title, this.meta,
         el('span', { className: 'actions' },
-          button('复制输出', '把这条命令的输出复制走', () => copyText(this.text)),
-          button('再来一次', '把这条命令放进输入框', () => actions.reuse(this.command)))),
+          button(t`复制输出`, t`把这条命令的输出复制走`, () => copyText(this.text)),
+          button(t`再来一次`, t`把这条命令放进输入框`, () => actions.reuse(this.command)))),
       this.output);
     this.element.dataset.state = 'running';
   }
@@ -183,8 +183,8 @@ class Card {
     const took = duration(ended - this.started);
     // 130 是 Ctrl+C，算你自己停的，不标红
     if (status === 130) this.element.dataset.state = 'stopped';
-    this.meta.textContent = [status === 130 ? '已停止' : status ? `失败，退出码 ${status}` : '', took].filter(Boolean).join(' · ');
-    this.meta.title = new Date(ended * 1000).toLocaleString('zh-CN');
+    this.meta.textContent = [status === 130 ? t`已停止` : status ? t`失败，退出码 ${status}` : '', took].filter(Boolean).join(' · ');
+    this.meta.title = new Date(ended * 1000).toLocaleString(document.documentElement.lang);
     this.term.write('', () => { this.render(); this.close(); });
   }
 
@@ -198,7 +198,7 @@ class Card {
     const shown = folded ? groups.slice(-keep) : running ? groups.slice(-400) : groups;
     const nodes = shown.map(lineNode);
     if (folded) {
-      const button = el('button', { className: 'fold', textContent: `前面还有 ${groups.length - keep} 行，全部展开`, onclick: () => { this.unfolded = true; this.showAll(groups); } });
+      const button = el('button', { className: 'fold', textContent: t`前面还有 ${groups.length - keep} 行，全部展开`, onclick: () => { this.unfolded = true; this.showAll(groups); } });
       nodes.unshift(button);
     }
     this.output.replaceChildren(...nodes);
@@ -257,7 +257,7 @@ class CardView extends TermView {
   }
 
   missingButtons() {
-    return [el('button', { textContent: '重新打开', onclick: () => this.recreate() })];
+    return [el('button', { textContent: t`重新打开`, onclick: () => this.recreate() })];
   }
 
   async recreate() {
@@ -317,7 +317,7 @@ class CardView extends TermView {
 
   skipped() {
     this.pending = '';
-    this.card?.write('\r\n\x1b[2m（输出太快，中间跳过了一段）\x1b[0m\r\n', () => {});
+    this.card?.write(`\r\n\x1b[2m${t`（输出太快，中间跳过了一段）`}\x1b[0m\r\n`, () => {});
   }
 
   readLog(bytes, done) {
@@ -484,7 +484,7 @@ class CardView extends TermView {
   // ----- 输入框交上来的 -----
 
   run(command) {
-    if (this.state !== 'open') return toast('还没连上，稍等');
+    if (this.state !== 'open') return toast(t`还没连上，稍等`);
     this.sticky = true;
     this.scrollToEnd();
     // 先清掉 shell 那行可能剩下的字；按粘贴送进去，多行和 Tab 都不会被 shell 当成编辑键
@@ -507,10 +507,10 @@ class Composer {
     this.place = el('span', { className: 'place' });
     this.branch = el('span', { className: 'branch' });
     this.status = el('span', { className: 'status' });
-    this.input = el('textarea', { rows: 1, placeholder: '输入命令，回车运行', spellcheck: false, autocapitalize: 'off', autocomplete: 'off' });
-    this.input.setAttribute('aria-label', '命令');
+    this.input = el('textarea', { rows: 1, placeholder: t`输入命令，回车运行`, spellcheck: false, autocapitalize: 'off', autocomplete: 'off' });
+    this.input.setAttribute('aria-label', t`命令`);
     this.list = el('div', { className: 'suggest', hidden: true });
-    this.stop = el('button', { className: 'stop', textContent: '停止', title: '相当于按 Ctrl+C', onclick: () => { view.send('\x03'); view.focus(); } });
+    this.stop = el('button', { className: 'stop', textContent: t`停止`, title: t`相当于按 Ctrl+C`, onclick: () => { view.send('\x03'); view.focus(); } });
     this.rawButton = el('button', { className: 'raw', onclick: () => view.toggleRaw() });
     this.element = el('div', { className: 'composer' }, this.list,
       el('div', { className: 'info' }, this.place, this.branch, this.status, this.stop, this.rawButton),
@@ -529,14 +529,14 @@ class Composer {
 
   setMode(mode, card) {
     this.closeList();
-    this.rawButton.textContent = this.view.raw ? '回到卡片' : '原样显示';
-    this.rawButton.title = this.view.raw ? '' : '显示传统终端的画面';
+    this.rawButton.textContent = this.view.raw ? t`回到卡片` : t`原样显示`;
+    this.rawButton.title = this.view.raw ? '' : t`显示传统终端的画面`;
     if (card) this.tick(card);
     else this.status.textContent = '';
   }
 
   tick(card) {
-    this.status.textContent = ['正在运行', duration(this.view.now() - card.started), '按键会直接发给它'].filter(Boolean).join(' · ');
+    this.status.textContent = [t`正在运行`, duration(this.view.now() - card.started), t`按键会直接发给它`].filter(Boolean).join(' · ');
   }
 
   set(text) {

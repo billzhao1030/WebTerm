@@ -1,0 +1,119 @@
+'use strict';
+
+// 界面语言。代码里直接写中文，前面加个 t：t`前面还有 ${n} 行`。英文在下面的表里，钥匙就是中文原文，变量写成 {}。
+// 英文要调换变量的次序或者分单复数，就写成函数。漏翻的句子会原样显示中文，tests/test_server.py 会挑出来。
+
+const EN = {
+  // 设置
+  '外观': 'Appearance', '字体': 'Fonts', '终端': 'Terminal', '快捷键': 'Shortcuts',
+  '语言': 'Language', '跟随浏览器': 'Match browser',
+  '主题': 'Theme', '浅色': 'Light', '米色': 'Paper', '深色': 'Dark', '夜蓝': 'Night', '薄荷': 'Mint', '跟随系统': 'System',
+  '强调色': 'Accent', '跟主题': 'From theme', '蓝': 'Blue', '紫': 'Purple', '玫红': 'Pink', '橙': 'Orange', '绿': 'Green',
+  '疏密': 'Density', '宽松': 'Cozy', '紧凑': 'Compact', '卡片之间留多少空': 'Space between cards', '圆角': 'Corners',
+  '英文字体': 'Latin font', '英文字体名': 'Latin font name', '填这台设备上装了的字体，比如 Cascadia Code': 'A font installed on this device, such as Cascadia Code',
+  '中文字体': 'Chinese font', '中文字体名': 'Chinese font name', '填这台设备上装了的字体，比如 STKaiti': 'A font installed on this device, such as STKaiti',
+  '楷体': 'Kai', '黑体（苹方）': 'Hei (PingFang)', '宋体': 'Song', 'Maple 圆体': 'Maple rounded', '自己填…': 'Custom…',
+  '字号': 'Size', '粗细': 'Weight', '细': 'Light', '常规': 'Regular', '中等': 'Medium', '半粗': 'Semibold', '粗': 'Bold',
+  '行距': 'Line height', ' 倍': '×', '连字': 'Ligatures', '把 => 和 != 画成一个符号，只在卡片里有': 'Draws => and != as one symbol, in cards only',
+  '新终端开在': 'New terminals open in', '当前终端的目录': 'The current directory', '主目录': 'Home',
+  '输出超过多少行折叠': 'Fold output longer than', '不折叠': 'Never fold',
+  '关闭后几秒内可撤销': 'Time to undo a close', '立刻结束': 'End at once', '5 秒': '5 s', '15 秒': '15 s', '30 秒': '30 s',
+  '光标': 'Cursor', '方块': 'Block', '竖线': 'Bar', '下划线': 'Underline', '光标闪烁': 'Blinking cursor',
+  '用在 Claude Code 这种占满屏幕的程序里，程序自己也可能改它': 'For full-screen programs such as Claude Code, which may override it',
+  '这台设备上没找到这款字体，检查一下名字。': 'This font was not found on this device. Check the name.',
+  '这台设备的浏览器里没有它，现在显示的是 {}。在 Mac 上可以从 developer.apple.com/fonts 装一份。': 'This browser does not have it, so you are seeing {}. On a Mac you can install it from developer.apple.com/fonts.',
+  '~/项目 $ python train.py --epochs 10\n正在加载模型，已完成 83%（耗时 1.2 秒）\n0O 1lI {} [] => != 永和九年，岁在癸丑': '~/project $ python train.py --epochs 10\nLoading model, 83% done (1.2 s)\n0O 1lI {} [] => != 永和九年，岁在癸丑',
+  '这一页恢复默认': 'Reset this page',
+
+  // 设置 · 快捷键
+  '点一下右边的键，再按下你想要的组合。Esc 取消。设过的组合终端里的程序就收不到了。': 'Click a shortcut, then press the keys you want. Esc cancels. Programs in the terminal no longer receive the keys you set here.',
+  '新建终端': 'New terminal', '在右边新建': 'New terminal to the right', '在下面新建': 'New terminal below', '关闭当前终端': 'Close terminal', '给当前终端改名': 'Rename terminal',
+  '切到第 1–9 个': 'Go to terminal 1–9', '下一个终端': 'Next terminal', '上一个终端': 'Previous terminal',
+  '左右并排': 'Side by side', '上下并排': 'Stacked', '铺成网格': 'Grid', '合成一组标签': 'One group of tabs',
+  '收起或展开侧栏': 'Collapse or expand sidebar', '打开或关掉文件栏': 'Show or hide files', '卡片和原样显示切换': 'Switch between cards and raw view',
+  '清屏': 'Clear', '字大一点': 'Larger text', '字小一点': 'Smaller text', '打开设置': 'Open settings', '空格': 'Space', '回车': 'Enter',
+  '按下新的快捷键…': 'Press new keys…', '没设': 'Not set', '去掉': 'Remove', '恢复默认': 'Reset', '全部恢复默认': 'Reset all',
+  '「{}」原来用的是 {}，现在空出来了': (label, chord) => `${chord} was used by “${label}”, which now has no shortcut`,
+  '这个要带一个数字键，比如 {}': 'This one needs a number key, such as {}',
+  '要带上 ⌃ ⌥ ⌘，或者用 F1–F12，不然没法打字了': 'Include ⌃, ⌥ or ⌘, or use F1–F12, so that you can still type',
+  '要带上 Ctrl 或 Alt，或者用 F1–F12，不然没法打字了': 'Include Ctrl or Alt, or use F1–F12, so that you can still type',
+
+  // 设置 · App
+  '现在连着 {}': 'Connected to {}', '换一台电脑…': 'Switch computer…', '现在就是 App 窗口。': 'You are using the app window.',
+  'Mac、Windows、Linux 都有安装包：': 'Installers for Mac, Windows and Linux: ', '去下载': 'Download',
+  '不想下载，也可以让浏览器把这个网页装成 App，有自己的图标和窗口：': 'Or let your browser install this page as an app, with its own icon and window:',
+  '点屏幕顶上菜单栏的「文件」': 'Open the File menu at the top of the screen', '选「添加到程序坞」，点「添加」': 'Choose Add to Dock, then click Add',
+  '点浏览器右上角的 ⋮ 菜单': 'Open the ⋮ menu at the top right of the browser', '选「投放、保存和分享」': 'Choose Cast, save, and share',
+  '选「将网页安装为应用」；没有这一项就选「创建快捷方式」，勾上「在窗口中打开」': 'Choose Install page as app. If it is missing, choose Create shortcut and tick Open as window',
+  '下载的那个 App 里，⌘T、⌘W 这类平时被浏览器占着的键也能用。': 'The downloaded app can also use keys that browsers keep for themselves, such as ⌘T and ⌘W.',
+
+  // 侧栏和标签
+  '排列': 'Arrange', '文件': 'Files', '设置': 'Settings', '展开侧栏': 'Expand sidebar', '收起侧栏': 'Collapse sidebar', '看文件夹里有什么': 'Browse folders',
+  '左右并排、上下并排、网格': 'Side by side, stacked or grid',
+  '双击改名': 'Double-click to rename', '改名': 'Rename', '更多': 'More', '关闭': 'Close',
+  '关闭标签（这是你自己 tmux 里的，会继续跑）': 'Close tab (your own tmux session keeps running)', '关闭并结束这个终端': 'Close and end this terminal',
+  '在右边新建一个终端': 'New terminal to the right', '在下面新建一个终端': 'New terminal below',
+  '点左边的「新建终端」开一个。\n关掉浏览器它也一直在，点 × 才会结束。': 'Click New terminal on the left to open one.\nIt keeps running when you close the browser and ends when you click ×.',
+  '刚开': 'Opened just now', '开了 {} 分钟': 'Opened {} min ago', '开了 {} 小时': 'Opened {} h ago', '开了 {} 天': (n) => `Opened ${n} ${n === 1 ? 'day' : 'days'} ago`,
+  '已经不在了': 'Gone', '{} 在跑': '{} running', '后台': 'background', '{} 个窗口': '{} windows', '你自己的 tmux 会话': 'Your tmux sessions',
+  '切到它': 'Go to it', '打开': 'Open', '接上（attach）': 'Attach', '关掉标签，留在后台': 'Close tab, keep running', '断开（detach），它继续跑': 'Detach, keep running',
+  '复制 attach 命令': 'Copy attach command', '结束': 'End', '删除这个 tmux 会话': 'Delete tmux session', '删除': 'Delete',
+  'tmux 的名字里有些字不能用，改成了「{}」': 'tmux cannot use some of those characters, so the name is now “{}”',
+
+  // 排列
+  '先多开几个终端，再来排列': 'Open more terminals first, then arrange them',
+  '也可以直接拖：把标签，或者左边列表里的终端，拖到另一个终端的左、右、上、下边缘再松手，就停在那一边；拖到中间就合成一组。中间的分隔线能拖着调大小。':
+    'You can also drag a tab, or a terminal from the sidebar, to any edge of another terminal. Drop it in the middle to group them. Drag the dividers to resize.',
+
+  // 关闭和结束
+  '「{}」还在跑': '“{}” is still running', '关掉这个终端，它就会停下来。': 'Closing this terminal stops it.',
+  '结束它': 'End it', '留在后台继续跑': 'Keep it in the background', '取消': 'Cancel',
+  '它在后台继续跑，点左边列表里的名字就能再打开': 'It keeps running in the background. Click its name in the sidebar to open it again',
+  '终端已关闭': 'Terminal closed', '撤销': 'Undo',
+  '「{}」还在跑，会一起停掉。': '“{}” is still running and will be stopped. ', '里面有 {} 个窗口。': 'It has {} windows. ',
+  '结束「{}」？': 'End “{}”?', '结束这个终端？': 'End this terminal?', '它现在在后台，结束以后找不回来。': 'It is running in the background. You cannot get it back.',
+  '删除 tmux 会话「{}」？': 'Delete tmux session “{}”?', '{}删掉以后找不回来。': '{}You cannot get it back.',
+
+  // 卡片和输入框
+  '{} 秒': '{} s', '{} 分 {} 秒': '{} min {} s', '{} 小时 {} 分': '{} h {} min',
+  '复制输出': 'Copy output', '把这条命令的输出复制走': 'Copy the output of this command', '再来一次': 'Run again', '把这条命令放进输入框': 'Put this command in the input box',
+  '已停止': 'Stopped', '失败，退出码 {}': 'Failed, exit code {}', '前面还有 {} 行，全部展开': (n) => `Show ${n} more ${n === 1 ? 'line' : 'lines'} above`,
+  '（输出太快，中间跳过了一段）': '(output was too fast, some of it was skipped)',
+  '输入命令，回车运行': 'Type a command and press Enter', '命令': 'Command', '停止': 'Stop', '相当于按 Ctrl+C': 'Same as Ctrl+C',
+  '回到卡片': 'Back to cards', '原样显示': 'Raw view', '显示传统终端的画面': 'Show the classic terminal screen',
+  '正在运行': 'Running', '按键会直接发给它': 'keys go straight to it', '还没连上，稍等': 'Not connected yet, one moment',
+
+  // 连接和复制
+  '连不上 WebTerm 服务': 'Cannot reach the WebTerm server', '正在连接…': 'Connecting…', '连接断了，正在重连…': 'Connection lost, reconnecting…',
+  '已经从这个终端断开，它还在后台跑。\n按 Enter 或点一下重新接上': 'Detached. It is still running in the background.\nPress Enter or click to attach again',
+  '这个终端已经不在了（电脑重启过，或者在别处结束了）': 'This terminal is gone (the computer restarted, or it was ended elsewhere)', '重新打开': 'Reopen',
+  '已复制 {} 个字': (n) => `Copied ${n} ${n === 1 ? 'character' : 'characters'}`, '浏览器拦住了自动复制': 'The browser blocked copying', '点一下复制': 'Click to copy',
+  '不认识的面板类型 {}': 'Unknown panel type {}', '上次的布局读不出来，从空白开始': 'The last layout could not be read, so this is a fresh start',
+
+  // 文件栏
+  '还有 {} 项没列出来': '{} more not listed', '{} 项': (n) => `${n} ${n === 1 ? 'item' : 'items'}`, '空': 'empty', '这是一个链接': 'This is a link',
+  '打开一个终端，这里就显示它所在的文件夹。': 'Open a terminal to see its folder here.', '这个文件夹是空的': 'This folder is empty',
+  '进入': 'Enter', '在终端里 cd 到这里': 'cd here in the terminal', '填入': 'Insert', '把路径填进终端的输入框': 'Put the path in the input box',
+  '剩下的文件夹里东西太多，点名字单独展开': 'The remaining folders are very large. Click one to expand it', '已经全部展开了': 'Everything is expanded',
+  '终端里有程序在跑，等它结束再进': 'A program is running in the terminal. Wait for it to finish',
+  '（空文件）': '(empty file)', '这个文件不是文字或图片，这里看不了。': 'This file is neither text nor an image, so it cannot be shown here.', '文件太大，只显示了前 512 KB。': 'Large file, showing the first 512 KB only.',
+  '复制路径': 'Copy path', '关闭 Esc': 'Close (Esc)', '显示点开头的隐藏文件': 'Show hidden files', '回到终端现在的文件夹': 'Back to the terminal’s folder',
+  '全部再展开一层': 'Expand one more level', '全部收起': 'Collapse all', '关掉这一栏': 'Close this panel',
+};
+
+// 'auto'、'zh' 或 'en'。存过设置却没有 lang 的，是从只有中文的旧版升上来的，照旧
+const langSetting = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('prefs'));
+    return ['auto', 'zh', 'en'].includes(saved?.lang) ? saved.lang : saved ? 'zh' : 'auto';
+  } catch { return 'auto'; }
+})();
+const LANG = langSetting === 'auto' ? (/^zh\b/i.test(navigator.language) ? 'zh' : 'en') : langSetting;
+document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
+
+function t(parts, ...values) {
+  const text = (LANG === 'en' && EN[parts.join('{}')]) || parts;
+  if (typeof text === 'function') return text(...values);
+  const pieces = typeof text !== 'string' ? text : values.length ? text.split('{}') : [text];
+  return String.raw({ raw: pieces }, ...values);
+}
