@@ -197,7 +197,7 @@ Safari、Firefox、真的手机和真的中文输入法还没有人手动试过�
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.2.0},
+  version = {1.3.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```
