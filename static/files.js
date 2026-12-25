@@ -1,0 +1,344 @@
+'use strict';
+
+// 右边的「文件」栏：一棵跟着当前终端走的目录树，点文件看内容。只看不改。
+
+const files = $('#files');
+const peek = $('#peek');
+const tree = el('div', { className: 'tree' });
+const crumbs = el('div', { className: 'crumbs' });
+tree.setAttribute('role', 'tree');
+tree.setAttribute('aria-label', '文件');
+
+const places = new Map(); // 终端地址 → { cwd, root, open }，每个终端各看各的
+const listings = new Map(); // 文件夹路径 → 服务端给的内容
+let place = null; // 正在看的那个
+let shown = ''; // 上次画的是什么，没变就不重画，免得打断点击
+let peeking = null; // 正在看的文件
+
+const join = (folder, name) => (folder === '/' ? '' : folder) + '/' + name;
+const inside = (path, folder) => path === folder || path.startsWith(folder === '/' ? '/' : `${folder}/`);
+const parents = (path) => path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/') || '/').slice(0, path === '/' ? 1 : undefined);
+const byName = new Intl.Collator('zh-CN', { numeric: true }).compare;
+
+function readable(bytes) {
+  if (bytes === null) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const step = bytes ? Math.min(units.length - 1, Math.floor(Math.log2(bytes) / 10)) : 0;
+  const value = bytes / 1024 ** step;
+  return `${value < 10 && step ? value.toFixed(1) : Math.round(value)} ${units[step]}`;
+}
+
+// 名字 → 能放进命令里的写法。控制字符写成 \xNN：不然名字里藏的 Esc 序列能冒充按键，等于替你敲命令
+function shellQuote(path) {
+  if (/^[\w./+:@%,=-]+$/.test(path)) return path;
+  if (!/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(path)) return `'${path.replaceAll("'", "'\\''")}'`;
+  const bytes = [...path].flatMap((char) => {
+    const code = char.codePointAt(0);
+    return code >= 0xdc80 && code <= 0xdcff ? [code - 0xdc00] : [...new TextEncoder().encode(char)]; // 不是 UTF-8 的字节，服务端就是这样递过来的
+  });
+  return `$'${bytes.map((byte) => (byte >= 0x20 && byte < 0x7f && byte !== 0x27 && byte !== 0x5c ? String.fromCharCode(byte) : `\\x${byte.toString(16).padStart(2, '0')}`)).join('')}'`;
+}
+
+// 在当前目录里面的写相对路径，短一些
+function pathFor(path) {
+  if (path === place.cwd) return '.';
+  const short = inside(path, place.cwd) ? path.slice(place.cwd === '/' ? 1 : place.cwd.length + 1) : path;
+  return shellQuote(short.startsWith('-') ? `./${short}` : short);
+}
+
+// ---------- 跟着终端走 ----------
+
+const activeView = () => dock.activePanel?.view.content;
+
+// 侧栏每次刷新都会叫它：换了终端、cd 了、命令跑完了、每 4 秒
+function followFiles() {
+  if (!prefs.files) return;
+  const view = activeView();
+  const cwd = view && (view.cwd || sessions.find((s) => s.name === view.name)?.cwd);
+  if (!cwd) {
+    place = null;
+    return renderFiles();
+  }
+  if (!places.has(view.name)) places.set(view.name, { cwd: '', root: cwd, open: new Set() });
+  place = places.get(view.name);
+  if (cwd !== place.cwd) {
+    place.cwd = cwd;
+    reveal(cwd);
+  }
+  loadSoon();
+}
+
+// 在树里就展开到它；不在就换成以它为根
+function reveal(path) {
+  if (!inside(path, place.root)) place.root = path;
+  for (const folder of parents(path)) if (inside(folder, place.root)) place.open.add(folder);
+  place.scrollTo = path;
+}
+
+function setRoot(path) {
+  for (const folder of parents(place.root)) if (inside(folder, path)) place.open.add(folder); // 往上走时，原来那一支还开着
+  place.root = path;
+  place.scrollTo = place.cwd;
+  loadFiles();
+}
+
+// ---------- 取内容 ----------
+
+const isOpen = (path) => path === place.root || place.open.has(path);
+
+// 树上现在看得见的每一行，从上到下
+function* visible(path = place.root, level = 1) {
+  const listing = listings.get(path);
+  if (!listing?.items) return;
+  // 你所在的那一支总要看得见，哪怕它是隐藏的，或者这里东西太多没列到它
+  const way = path !== place.cwd && inside(place.cwd, path) ? place.cwd.slice(join(path, '').length).split('/')[0] : null;
+  const found = listing.items.filter(({ name }) => prefs.hidden || name === way || !name.startsWith('.'));
+  if (way && !found.some(({ name }) => name === way)) found.push({ name: way, dir: true, link: false, items: null });
+  const items = found.sort((a, b) => b.dir - a.dir || byName(a.name, b.name));
+  for (const item of items) {
+    const at = join(path, item.name);
+    const open = item.dir && isOpen(at);
+    yield { ...item, path: at, level, open, error: open ? listings.get(at)?.error : undefined };
+    if (open) yield* visible(at, level + 1);
+  }
+  if (listing.more) yield { note: `还有 ${listing.more} 项没列出来`, path: join(path, ''), level };
+}
+
+let loading = false, again = false, loadTimer;
+function loadSoon() {
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(loadFiles, 80);
+}
+
+async function loadFiles() {
+  if (loading) { again = true; return; }
+  if (!place) return;
+  loading = true;
+  try {
+    // 刚展开的文件夹里可能还有开着的，一层层问下去，问到没有新的为止
+    const asked = new Set();
+    for (;;) {
+      const wanted = [place.root, ...[...visible()].filter(({ open }) => open).map(({ path }) => path)].filter((path) => !asked.has(path)).slice(0, 300);
+      if (!wanted.length || asked.size > 1500) break;
+      wanted.forEach((path) => asked.add(path));
+      for (const [path, listing] of Object.entries(await api('POST', '/api/dirs', { paths: wanted }))) listings.set(path, listing);
+      if (!place) break;
+    }
+  } catch { /* 断线了，重连后侧栏刷新时会再来 */ }
+  loading = false;
+  renderFiles();
+  if (again) { again = false; loadFiles(); }
+}
+
+// ---------- 画 ----------
+
+function renderFiles() {
+  const list = place ? [...visible()] : [];
+  const problem = !place ? '打开一个终端，这里就显示它所在的文件夹。' : listings.get(place.root)?.error ?? (listings.has(place.root) && !list.length ? '这个文件夹是空的' : '');
+  const next = JSON.stringify([place?.root, place?.cwd, list, problem, peeking, prefs.hidden, canEnter()]);
+  if (next !== shown) {
+    shown = next;
+    const focused = tree.contains(document.activeElement) ? document.activeElement.closest('.node')?.dataset.path : null;
+    tree.replaceChildren(...list.map(createNode), ...(problem ? [el('p', { className: 'hint', textContent: problem })] : []));
+    if (focused) nodeAt(focused)?.focus({ preventScroll: true });
+    renderCrumbs();
+  }
+  if (place?.scrollTo) {
+    const target = nodeAt(place.scrollTo);
+    if (target || place.scrollTo === place.root) place.scrollTo = null;
+    target?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+const nodeAt = (path) => [...tree.children].find((node) => node.dataset.path === path);
+
+function renderCrumbs() {
+  const home = place?.root.match(/^\/home\/[^/]+/)?.[0];
+  const steps = place ? parents(place.root).filter((path) => !home || path.length >= home.length) : [];
+  crumbs.replaceChildren(...steps.map((path) => {
+    const button = el('button', { textContent: path === home ? '~' : path.split('/').at(-1) || '/', title: path, onclick: () => setRoot(path) });
+    button.dataset.path = path;
+    return button;
+  }));
+  crumbs.scrollLeft = crumbs.scrollWidth;
+}
+
+const canEnter = () => activeView()?.mode === 'idle';
+
+function createNode({ note, name, path, level, dir, link, open, items, size, error }) {
+  const node = el('div', { className: 'node', tabIndex: -1 });
+  node.style.setProperty('--level', level);
+  node.dataset.path = path;
+  if (note) {
+    node.classList.add('note');
+    node.append(note);
+    return node;
+  }
+  node.setAttribute('role', 'treeitem');
+  node.setAttribute('aria-level', level);
+  if (dir) node.setAttribute('aria-expanded', open);
+  node.classList.toggle('dir', dir);
+  node.classList.toggle('here', path === place.cwd);
+  node.classList.toggle('peeking', path === peeking);
+  const count = items && items[0] + (prefs.hidden ? items[1] : 0);
+  const about = error ?? (dir ? (items ? (count >= 1000 ? '999+' : count ? `${count} 项` : '空') : '') : readable(size));
+  const act = (label, title, run) => el('button', { textContent: label, title, tabIndex: -1, onclick: (event) => { event.stopPropagation(); run(); } });
+  node.title = [path, link && '这是一个链接'].filter(Boolean).join('\n');
+  node.append(icon(dir ? (open ? 'down' : 'next') : 'none'), icon(dir ? 'folder' : 'file'),
+    el('span', { className: 'name', textContent: name }), el('span', { className: 'about', textContent: about }),
+    el('span', { className: 'acts' },
+      ...(dir && canEnter() && path !== place.cwd ? [act('进入', '在终端里 cd 到这里', () => enter(path))] : []),
+      act('填入', '把路径填进终端的输入框', () => insert(path))));
+  node.onclick = () => { node.focus(); if (dir) toggle(path); else openFile(path); };
+  return node;
+}
+
+function toggle(path) {
+  if (place.open.delete(path)) return renderFiles();
+  place.open.add(path);
+  renderFiles(); // 箭头先转过来，内容随后到
+  loadFiles();
+}
+
+// 依赖和缓存这类文件夹一展开就是几千个，要看就自己点
+const BULKY = new Set(['node_modules', '__pycache__', '.git', '.venv', 'venv', 'site-packages', '.cache']);
+
+function expandMore() {
+  if (!place) return;
+  const closed = [...visible()].filter(({ dir, open, link, name, items }) => dir && !open && !link && !BULKY.has(name) && items && items[0] + items[1]);
+  const small = closed.filter(({ items }) => items[0] + items[1] <= 200).slice(0, 200);
+  if (!small.length) return toast(closed.length ? '剩下的文件夹里东西太多，点名字单独展开' : '已经全部展开了');
+  small.forEach(({ path }) => place.open.add(path));
+  loadFiles();
+}
+
+function collapseAll() {
+  if (!place) return;
+  place.open.clear();
+  renderFiles();
+}
+
+// ---------- 交给终端 ----------
+
+function enter(path) {
+  if (!canEnter()) return toast('终端里有程序在跑，等它结束再进');
+  activeView().run(`cd ${pathFor(path)}`);
+  focusActive();
+}
+
+function insert(path) {
+  const view = activeView();
+  const text = pathFor(path);
+  if (view.mode === 'idle') view.composer.insert(text);
+  else view.term.paste(`${text} `); // 正在跑的程序，比如 Claude Code，像粘贴一样给它
+  focusActive();
+}
+
+// ---------- 看文件 ----------
+
+async function openFile(path) {
+  peeking = path;
+  renderFiles();
+  let file;
+  try {
+    file = await api('POST', '/api/file', { path });
+  } catch (error) {
+    file = { kind: 'error', text: error.message };
+  }
+  if (peeking !== path) return; // 等的时候又点了别的
+  const name = path.split('/').at(-1);
+  const about = file.kind === 'error' ? '' : [readable(file.size), file.mtime && new Date(file.mtime * 1000).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
+  const body = el('div', { className: 'body', tabIndex: -1 });
+  if (file.kind === 'text') {
+    const lines = file.text.replace(/\n$/, '').split('\n');
+    body.append(el('pre', { className: 'numbers', textContent: lines.map((_, i) => i + 1).join('\n') }), el('pre', { className: 'text', textContent: file.text || '（空文件）' }));
+    body.querySelector('.numbers').setAttribute('aria-hidden', true);
+  } else if (file.kind === 'image') {
+    body.classList.add('picture');
+    body.append(el('img', { src: `data:${file.mime};base64,${file.data}`, alt: name }));
+  } else body.append(el('p', { className: 'hint', textContent: file.kind === 'error' ? file.text : '这个文件不是文字或图片，这里看不了。' }));
+  peek.replaceChildren(
+    el('header', {}, el('b', { textContent: name, title: path }), el('span', { className: 'about', textContent: about }),
+      el('button', { textContent: '填入', title: '把路径填进终端的输入框', onclick: () => insert(path) }),
+      el('button', { textContent: '复制路径', onclick: () => copyText(path) }),
+      el('button', { className: 'plain', title: '关闭 Esc', onclick: closeFile }, icon('close'))),
+    body, ...(file.cut ? [el('p', { className: 'hint', textContent: '文件太大，只显示了前 512 KB。' })] : []));
+  peek.hidden = false;
+}
+
+function closeFile() {
+  peeking = null;
+  peek.hidden = true;
+  peek.replaceChildren();
+  renderFiles();
+}
+
+// ---------- 开关和接线 ----------
+
+function setFiles(open) {
+  prefs.files = open;
+  savePrefs();
+  files.hidden = !open;
+  $('#files-btn').setAttribute('aria-pressed', open);
+  if (open) followFiles();
+  else closeFile();
+}
+
+function moveTo(step) {
+  const nodes = [...tree.querySelectorAll('.dir, [role=treeitem]')];
+  const at = nodes.indexOf(document.activeElement);
+  nodes[Math.min(nodes.length - 1, Math.max(0, at + step))]?.focus();
+}
+
+tree.onkeydown = (event) => {
+  const node = event.target.closest('[role=treeitem]');
+  if (!node || event.target !== node || event.ctrlKey || event.altKey || event.metaKey) return;
+  const { path } = node.dataset;
+  const [dir, open] = [node.classList.contains('dir'), node.getAttribute('aria-expanded') === 'true'];
+  const keys = {
+    ArrowDown: () => moveTo(1),
+    ArrowUp: () => moveTo(-1),
+    ArrowRight: () => { if (dir && !open) toggle(path); else moveTo(1); },
+    ArrowLeft: () => { if (dir && open) toggle(path); else nodeAt(path.slice(0, path.lastIndexOf('/')))?.focus(); },
+    Enter: () => node.click(),
+    ' ': () => node.click(),
+  };
+  if (!Object.hasOwn(keys, event.key)) return;
+  event.preventDefault();
+  keys[event.key]();
+};
+files.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  if (peeking) closeFile();
+  else focusActive();
+});
+
+const tool = (name, title, onclick) => el('button', { title, onclick }, icon(name));
+const hiddenButton = tool('eye', '显示点开头的隐藏文件', () => {
+  prefs.hidden = !prefs.hidden;
+  savePrefs();
+  hiddenButton.setAttribute('aria-pressed', prefs.hidden);
+  renderFiles();
+});
+hiddenButton.setAttribute('aria-pressed', prefs.hidden);
+files.append(
+  el('header', {}, el('b', { textContent: '文件' }),
+    tool('target', '回到终端现在的文件夹', () => { if (place) { place.root = place.cwd; loadFiles(); } }),
+    tool('unfold', '全部再展开一层', expandMore), tool('fold', '全部收起', collapseAll), hiddenButton,
+    tool('close', '关掉这一栏', () => { setFiles(false); focusActive(); })),
+  crumbs, tree);
+
+// 拖左边的边调宽窄
+$('#files-edge').onpointerdown = (event) => {
+  const edge = event.target;
+  edge.setPointerCapture(event.pointerId);
+  edge.onpointermove = ({ clientX }) => {
+    prefs.filesWidth = Math.min(640, Math.max(220, innerWidth - clientX));
+    document.documentElement.style.setProperty('--files', `${prefs.filesWidth}px`);
+  };
+  edge.onpointerup = () => { edge.onpointermove = edge.onpointerup = null; savePrefs(); };
+};
+
+$('#files-btn').prepend(icon('folder'));
+$('#files-btn').onclick = () => { setFiles(!prefs.files); focusActive(); };

@@ -119,6 +119,65 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r.status, 201, await r.text())
             return (await r.json())["name"]
 
+    async def look(self, api, **body):
+        async with self.http.post(api, json=body) as r:
+            return r.status, await (r.json() if r.status == 200 else r.text())
+
+    async def test_dirs(self):
+        with tempfile.TemporaryDirectory() as top:
+            root = Path(top)
+            (root / "sub/inner").mkdir(parents=True)
+            (root / "sub/.hidden").touch()
+            (root / "b.txt").write_text("12345")
+            (root / "断链").symlink_to("nowhere")
+            (root / "locked").mkdir(mode=0)
+            odd = os.fsencode(root) + b"/\xff\x1b"
+            os.mkdir(odd)
+            missing = f"{top}/nope"
+            status, dirs = await self.look("/api/dirs", paths=[top, f"{top}/locked", missing, f"{top}/b.txt"])
+            self.assertEqual(status, 200)
+            items = {item["name"]: item for item in dirs[top]["items"]}
+            self.assertEqual([item["dir"] for item in dirs[top]["items"]], [True] * 3 + [False] * 2, "文件夹在前")
+            self.assertEqual(items["sub"], {"name": "sub", "dir": True, "link": False, "items": [1, 1]})
+            self.assertEqual(items["b.txt"]["size"], 5)
+            self.assertEqual((items["断链"]["size"], items["断链"]["link"]), (None, True))
+            self.assertIsNone(items["locked"]["items"])
+            self.assertEqual([dirs[p]["error"] for p in (f"{top}/locked", missing, f"{top}/b.txt")], ["没有权限看", "已经不在了", "已经不在了"])
+            name = next(n for n in items if n.endswith("\x1b"))  # 不是合法 UTF-8 的名字，拿去再问要还能找到
+            _, dirs = await self.look("/api/dirs", paths=[f"{top}/{name}"])
+            self.assertEqual(list(dirs.values()), [{"items": [], "more": 0}])
+            (root / "many").mkdir()
+            for i in range(server.LIST_MAX + 3):
+                (root / f"many/{i}").touch()
+            _, dirs = await self.look("/api/dirs", paths=[f"{top}/many"])
+            self.assertEqual((len(dirs[f"{top}/many"]["items"]), dirs[f"{top}/many"]["more"]), (server.LIST_MAX, 3))
+        for bad in ({}, {"paths": "x"}, {"paths": ["relative"]}, {"paths": [1]}, {"paths": ["/"] * (server.DIRS_MAX + 1)}):
+            self.assertEqual((await self.look("/api/dirs", **bad))[0], 400, bad)
+
+    async def test_file(self):
+        with tempfile.TemporaryDirectory() as top:
+            root = Path(top)
+            (root / "a.html").write_text("<script>中文</script>")
+            (root / "gbk.txt").write_bytes("简体中文内容".encode("gbk"))
+            (root / "bin").write_bytes(b"\x7fELF\0\0")
+            (root / "x.PNG").write_bytes(b"\x89PNG\0")
+            (root / "long").write_text("a" + "中" * server.TEXT_MAX)
+            os.mkfifo(root / "pipe")
+            async with asyncio.timeout(3):
+                got = {name: await self.look("/api/file", path=f"{top}/{name}") for name in ("a.html", "gbk.txt", "bin", "x.PNG", "long", "pipe", "nope", "")}
+            self.assertEqual((got["a.html"][1]["kind"], got["a.html"][1]["text"], got["a.html"][1]["cut"]), ("text", "<script>中文</script>", False))
+            self.assertEqual(got["gbk.txt"][1]["text"], "简体中文内容")
+            self.assertEqual(got["bin"][1]["kind"], "other")
+            self.assertEqual((got["x.PNG"][1]["mime"], got["x.PNG"][1]["data"]), ("image/png", "iVBORwA="))
+            self.assertTrue(got["long"][1]["cut"] and got["long"][1]["text"].endswith("中中"), "截断处不能是半个字")
+            self.assertEqual(got["pipe"][1]["kind"], "other")
+            self.assertEqual(got["nope"], (404, "已经不在了"))
+            self.assertEqual(got[""][1]["kind"], "other", "文件夹不当文件读")
+        async with self.http.post("/api/file", json={"path": "/etc/hostname"}, headers={"Origin": "http://evil.example"}) as r:
+            self.assertEqual(r.status, 403)
+        async with self.http.get("/api/file") as r:
+            self.assertEqual(r.status, 405)
+
     async def sessions(self):
         async with self.http.get("/api/sessions") as r:
             self.assertEqual(r.status, 200)

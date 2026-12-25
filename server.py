@@ -3,6 +3,8 @@
 
 import argparse
 import asyncio
+import base64
+import codecs
 import contextlib
 import ctypes
 import fcntl
@@ -15,6 +17,7 @@ import shlex
 import shutil
 import signal
 import socket
+import stat
 import struct
 import sys
 import termios
@@ -533,6 +536,93 @@ class FlowGate:
             self.open.set()
 
 
+# ---------- 看文件 ----------
+
+LIST_MAX, COUNT_MAX, COUNT_SECONDS = 2000, 1000, 0.3  # 一个文件夹最多列几项；子文件夹最多数到几、一共最多数多久
+DIRS_MAX = 300  # 一次最多问几个文件夹
+TEXT_MAX, IMAGE_MAX = 512 * 1024, 10 * 1024 * 1024
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+          ".avif": "image/avif", ".bmp": "image/bmp", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
+
+
+def why(error):
+    if isinstance(error, PermissionError):
+        return "没有权限看"
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return "已经不在了"
+    return f"打不开：{getattr(error, 'strerror', None) or error}"
+
+
+def count_items(path):
+    """里面有几项：[平常的, 点开头的]。看不了就 None。"""
+    counts = [0, 0]
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                counts[entry.name.startswith(".")] += 1
+                if sum(counts) >= COUNT_MAX:
+                    break
+    except OSError:
+        return None
+    return counts
+
+
+def list_dir(path, deadline):
+    try:
+        with os.scandir(path) as found:
+            entries = [(not entry.is_dir(), entry.name.lower(), entry) for entry in found]
+    except (OSError, ValueError) as e:  # ValueError：路径里有 NUL
+        return {"error": why(e)}
+    entries.sort(key=lambda item: item[:2])
+    items = []
+    for is_file, _, entry in entries[:LIST_MAX]:
+        item = {"name": entry.name, "dir": not is_file, "link": entry.is_symlink()}
+        if not is_file:
+            item["items"] = count_items(entry.path) if time.monotonic() < deadline else None
+        else:
+            try:
+                item["size"] = entry.stat().st_size
+            except OSError:  # 断掉的链接
+                item["size"] = None
+        items.append(item)
+    return {"items": items, "more": max(0, len(entries) - LIST_MAX)}
+
+
+def list_dirs(paths):
+    deadline = time.monotonic() + COUNT_SECONDS
+    return {path: list_dir(path, deadline) for path in paths}
+
+
+def decode(data, cut):
+    """文件内容 → 文字；不是文字就 None。cut：后面还有，结尾可能是半个字。"""
+    if b"\0" in data[:8192]:
+        return None
+    for encoding in ("utf-8-sig", "gb18030"):
+        try:
+            return codecs.getincrementaldecoder(encoding)().decode(data, final=not cut)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("utf-8", "replace")
+
+
+def read_file(path):
+    # NONBLOCK：万一是管道，打开时不会一直等
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        return {"kind": "other", "size": None}
+    with open(fd, "rb") as file:
+        about = {"size": info.st_size, "mtime": info.st_mtime}
+        mime = IMAGES.get(os.path.splitext(path)[1].lower())
+        if mime and info.st_size <= IMAGE_MAX:
+            return {**about, "kind": "image", "mime": mime, "data": base64.b64encode(file.read(IMAGE_MAX)).decode()}
+        data = file.read(TEXT_MAX + 1)  # /proc 里的文件大小写着 0，所以看读到了多少
+        cut = len(data) > TEXT_MAX
+        text = decode(data[:TEXT_MAX], cut)
+        return {**about, "kind": "other"} if text is None else {**about, "kind": "text", "text": text, "cut": cut}
+
+
 # ---------- 接口 ----------
 
 
@@ -689,6 +779,34 @@ async def get_completions(request):
     return web.json_response({"start": start, "items": items})
 
 
+async def body_of(request, key, check):
+    try:
+        value = json.loads(await request.read())[key]
+    except (ValueError, KeyError, TypeError):
+        value = None
+    if not check(value):
+        raise web.HTTPBadRequest(text=f"{key} 不对")
+    return value
+
+
+def is_path(value):
+    return isinstance(value, str) and os.path.isabs(value)
+
+
+# 看文件用 POST：这样 Origin 也要对得上。内容只装在 JSON 里给，不让浏览器把它当网页打开，不然你文件里的脚本就能操作终端
+async def show_dirs(request):
+    paths = await body_of(request, "paths", lambda v: isinstance(v, list) and len(v) <= DIRS_MAX and all(map(is_path, v)))
+    return web.json_response(await asyncio.to_thread(list_dirs, paths))
+
+
+async def show_file(request):
+    path = await body_of(request, "path", is_path)
+    try:
+        return web.json_response(await asyncio.to_thread(read_file, path))
+    except (OSError, ValueError) as e:
+        raise web.HTTPNotFound(text=why(e))
+
+
 async def get_layout(request):
     try:
         layout = json.loads((request.app[STATE_DIR] / "layout.json").read_bytes())
@@ -739,6 +857,8 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_delete("/api/sessions/{name}", kill_session)
     app.router.add_get("/api/history", get_history)
     app.router.add_get("/api/complete", get_completions)
+    app.router.add_post("/api/dirs", show_dirs)
+    app.router.add_post("/api/file", show_file)
     app.router.add_get("/api/layout", get_layout)
     app.router.add_put("/api/layout", put_layout)
     app.router.add_get("/ws", terminal)

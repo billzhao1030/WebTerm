@@ -10,6 +10,7 @@ The interface is in Chinese only for now. This page gives the Chinese labels whe
 
 - Every command is a card. You see at a glance whether it succeeded and how long it took, and you can fold or copy its output.
 - Open many terminals, drag them into splits, and name each one. Another device shows the same layout.
+- A directory tree on the right follows your `cd`, and a click on a file shows its content.
 - Full-screen programs (vim, htop, Claude Code) work as usual.
 - Fonts, size, weight, colours and shortcuts are all configurable. Chinese text uses a Kai typeface by default.
 
@@ -66,6 +67,7 @@ There is no package for phones and tablets. Open the page in a browser and add i
 - **While a command runs**, your keys go straight to it (passwords, y/n, Ctrl+C) and its output streams into the card.
 - **Full-screen programs** (Claude Code, nano, less, htop, ssh) switch to a classic terminal view and return to cards when they exit. If the guess is wrong, switch by hand with 原样显示 at the bottom right.
 - **Sidebar**: lists every terminal. A green dot means a program is running, and a faded entry is running in the background without a tab; click it to open it. tmux sessions you started yourself appear at the bottom. You can attach to them, and closing the tab does not end them. The sidebar can shrink to a narrow strip, and you can drag its edge to resize it.
+- **Files**: open the directory tree with 文件 at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images, read-only). Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for 进入, which runs `cd` in the terminal, and 填入, which puts the path in the input box, or hands it to the running program, such as Claude Code.
 - **Rename**: double-click a name in the sidebar or on a tab, or press F2. Names are stored on the server, so they follow you to other devices and survive a reboot once you reopen the terminal. Clear the name to go back to the directory name.
 - **Closing ends the terminal.** You have a few seconds to undo (撤销). If a program is still running, you are asked whether to end it or leave it in the background.
 - **Splits**: drag a tab, or a terminal from the sidebar, to the left, right, top or bottom edge of another terminal. Drop it in the middle to group them as tabs, or hold **Shift** while dragging to make a floating window. Drag the dividers to resize. The 排列 menu arranges everything side by side, stacked, in a grid or as one group. The two small icons at the top right of each group open a new terminal to the right or below.
@@ -148,7 +150,7 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 
 ```bash
 python3 tests/test_server.py    # server, about 10 seconds
-python3 tests/e2e.py            # the page in headless Chrome, four groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/e2e.py            # the page in headless Chrome, five groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 

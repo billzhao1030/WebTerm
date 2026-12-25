@@ -86,6 +86,7 @@ const KEYS = {
   grid: { label: '铺成网格', key: 'Alt+KeyG' },
   tabs: { label: '合成一组标签', key: '' },
   side: { label: '收起或展开侧栏', key: 'Alt+KeyS' },
+  files: { label: '打开或关掉文件栏', key: 'Alt+KeyE' },
   raw: { label: '卡片和原样显示切换', key: '' },
   clear: { label: '清屏', key: '' },
   bigger: { label: '字大一点', key: 'Alt+Equal' },
@@ -96,7 +97,7 @@ const KEYS = {
 // 浏览器占着 ⌘T、⌘W 这些键，App 里没人占，就用 Mac 终端本来的习惯
 if (desktop?.platform === 'darwin') {
   const mac = { new: 'Meta+KeyT', right: 'Meta+KeyD', below: 'Shift+Meta+KeyD', close: 'Meta+KeyW', go: 'Meta+Digit#', next: 'Shift+Meta+BracketRight', previous: 'Shift+Meta+BracketLeft',
-    clear: 'Meta+KeyK', bigger: 'Meta+Equal', smaller: 'Meta+Minus', settings: 'Meta+Comma' };
+    clear: 'Meta+KeyK', files: 'Meta+KeyE', bigger: 'Meta+Equal', smaller: 'Meta+Minus', settings: 'Meta+Comma' };
   for (const [action, key] of Object.entries(mac)) KEYS[action].key = key;
 }
 
@@ -156,7 +157,7 @@ function valid(key, value) {
   return typeof value === typeof normal;
 }
 
-const prefs = { ...DEFAULTS, rail: false, side: 232, keys: {} }; // keys 只记改过的
+const prefs = { ...DEFAULTS, rail: false, side: 232, files: false, filesWidth: 300, hidden: false, keys: {} }; // keys 只记改过的
 try {
   let saved = JSON.parse(localStorage.getItem('prefs'));
   if (!saved) { // 旧版「外观」菜单存的
@@ -164,8 +165,9 @@ try {
     saved = { theme: old.theme, size: old.size, weight: { bold: '700', normal: '400' }[old.weight], ...{ mac: { cjk: 'hei' }, maple: { cjk: 'maple', latin: 'maple' } }[old.font] };
   }
   for (const key of Object.keys(ITEMS)) if (saved[key] !== undefined && valid(key, saved[key])) prefs[key] = saved[key];
-  prefs.rail = Boolean(saved.rail);
+  for (const key of ['rail', 'files', 'hidden']) prefs[key] = Boolean(saved[key]);
   if (saved.side >= 180 && saved.side <= 420) prefs.side = saved.side;
+  if (saved.filesWidth >= 220 && saved.filesWidth <= 640) prefs.filesWidth = saved.filesWidth;
   for (const [action, chord] of Object.entries(saved.keys ?? {})) if (Object.hasOwn(KEYS, action) && typeof chord === 'string') prefs.keys[action] = chord;
 } catch { /* 存坏了就用默认的 */ }
 
@@ -214,6 +216,7 @@ function paintPage() {
   set('--line-height', prefs.line);
   set('--radius', `${prefs.radius}px`);
   set('--side', `${prefs.side}px`);
+  set('--files', `${prefs.filesWidth}px`);
   ANSI.forEach((name, i) => {
     set(`--ansi${i}`, colors[name]);
     set(`--ansi${i + 8}`, colors[`bright${name[0].toUpperCase()}${name.slice(1)}`]);

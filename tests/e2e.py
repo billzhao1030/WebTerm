@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -166,7 +166,7 @@ class Run:
             ["google-chrome", "--headless=new", f"--user-data-dir={self.tmp / 'chrome'}", "--remote-debugging-port=0",
              "--host-resolver-rules=MAP webterm 127.0.0.1", "--password-store=basic", "--no-first-run",
              "--no-default-browser-check", "--disable-extensions", "--window-size=1440,900", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            env={**os.environ, "TMPDIR": str(self.tmp)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         f = self.tmp / "chrome/DevToolsActivePort"
         end = time.time() + 15
         while not (f.exists() and f.read_text().strip()):
@@ -543,6 +543,7 @@ class Run:
         assert self.p.js("document.documentElement.dataset.theme") == "night" and self.p.js("prefs.fold") == "20", "刷新后设置没记住"
 
     def t17_rename(self):
+        self.p.wait(f"!!{side(self.a)}", "侧栏列出来")
         self.p.js(f"{side(self.a)}.querySelector('.name').id='row-name'")
         x, y = self.p.center("#row-name")
         for n in (1, 2):
@@ -614,6 +615,144 @@ class Run:
         self.p.js(f"{view(c)}.panel.setActive()")
         self.p.key("k", CTRL)
         self.p.wait(f"!document.querySelector({json.dumps(term(c))})", "新的快捷键管用")
+
+    def node(self, path):
+        return f"[...document.querySelectorAll('.tree .node')].find(n=>n.dataset.path==={json.dumps(str(path))})"
+
+    def click_node(self, path, act=None):
+        self.p.wait(f"!!{self.node(path)}", f"树里有 {path}")
+        self.p.js(f"document.querySelectorAll('#target').forEach(n=>n.removeAttribute('id'));{self.node(path)}.scrollIntoView({{block:'nearest'}});{self.node(path)}.id='target'")
+        x, y, w, h = self.p.rect("#target")
+        if not act:
+            self.p.mouse("mousePressed", x + w * 0.4, y + h / 2, button="left", buttons=1, clickCount=1)
+            return self.p.mouse("mouseReleased", x + w * 0.4, y + h / 2, button="left", clickCount=1)
+        self.p.mouse("mouseMoved", x + w * 0.4, y + h / 2)
+        self.p.js(f"[...{self.node(path)}.querySelectorAll('.acts button')].find(b=>b.textContent==={json.dumps(act)}).id='act'")
+        self.p.click("#act")
+        self.p.js("document.querySelector('#act')?.removeAttribute('id')")
+
+    def names(self):
+        return self.p.js("[...document.querySelectorAll('.tree .node .name')].map(n=>n.textContent)")
+
+    def t20_file_tree(self):
+        h = self.home
+        (h / "proj/src/deep/er").mkdir(parents=True)
+        (h / "proj/node_modules/x").mkdir(parents=True)
+        (h / "proj/data").mkdir()
+        for i in (1, 2, 10):
+            (h / f"proj/data/第{i}章.txt").write_text(f"第 {i} 章\n" * 60)
+        (h / "proj/src/main.py").write_text("import os\n\n\ndef main():\n    print('你好，世界')\n")
+        (h / "proj/.env").write_text("A=1\n")
+        (h / "proj/page.html").write_text("<script>window.pwned=1</script>\n")
+        shutil.copy(ROOT / "static/icon-192.png", h / "proj/图 标.png")
+        self.cmd(self.a, "cd ~/proj", "")
+        self.p.key("e", ALT)
+        self.p.wait("!document.querySelector('#files').hidden", "Alt+E 打开文件栏")
+        self.p.wait(f"!!{self.node(h / 'proj/data')}", "显示终端所在的文件夹")
+        assert self.names() == ["data", "node_modules", "src", "图 标.png", "page.html"] or sorted(self.names()[:3]) == ["data", "node_modules", "src"], self.names()
+        assert "3 项" in self.p.js(f"{self.node(h / 'proj/data')}.innerText")
+        self.click_node(h / "proj/data")
+        self.p.wait(f"!!{self.node(h / 'proj/data/第10章.txt')}", "点一下展开")
+        shown = self.names()
+        assert shown.index("第2章.txt") < shown.index("第10章.txt"), f"数字按大小排：{shown}"
+        self.click_node(h / "proj/data")
+        self.p.wait(f"!{self.node(h / 'proj/data/第1章.txt')}", "再点收起")
+        self.p.click("#files [title='全部再展开一层']")
+        self.p.wait(f"!!{self.node(h / 'proj/src/deep')}&&!!{self.node(h / 'proj/data/第1章.txt')}", "一起展开一层")
+        assert not self.p.js(f"!!{self.node(h / 'proj/node_modules/x')}"), "node_modules 不跟着展开"
+        self.p.click("#files [title='全部再展开一层']")
+        self.p.wait(f"!!{self.node(h / 'proj/src/deep/er')}", "再展开一层")
+        self.p.click("#files [title='显示点开头的隐藏文件']")
+        self.p.wait(f"!!{self.node(h / 'proj/.env')}", "显示隐藏文件")
+        self.p.click("#files [title='显示点开头的隐藏文件']")
+        self.shot("files")
+
+    def t21_file_tree_and_terminal(self):
+        h = self.home
+        self.click_node(h / "proj/src", "进入")
+        self.p.wait(f"{view(self.a)}.cwd==={json.dumps(str(h / 'proj/src'))}", "进入就是 cd")
+        self.p.wait(f"{self.node(h / 'proj/src')}?.classList.contains('here')", "树不换根，标出现在在哪")
+        assert self.p.js(f"!!{self.node(h / 'proj/data')}"), "cd 进子文件夹，外面的还看得到"
+        assert self.focused_input(self.a)
+        self.p.text("cat")
+        self.click_node(h / "proj/图 标.png", "填入")
+        self.p.wait(f"{view(self.a)}.composer.input.value.length>5", "填进输入框")
+        assert self.value(self.a) == f"cat '{h}/proj/图 标.png' ", self.value(self.a)
+        self.clear_input(self.a)
+        self.click_node(h / "proj/src/main.py", "填入")
+        assert self.value(self.a) == "main.py ", self.value(self.a)
+        self.clear_input(self.a)
+        self.cmd(self.a, "touch 刚建的.txt", "")
+        self.p.wait(f"!!{self.node(h / 'proj/src/刚建的.txt')}", "命令跑完，新文件自己出来", 3)
+        # 名字里藏着 Esc 序列，填进去也只是个名字
+        evil = "x\x1b[201~; cd; touch pwned #'"
+        (h / "proj/src" / evil).mkdir()
+        self.cmd(self.a, "true", "")
+        self.click_node(f"{h}/proj/src/{evil}", "进入")
+        self.p.wait(f"{view(self.a)}.cwd.endsWith('pwned #\\'')", "怪名字也进得去")
+        assert not (h / "pwned").exists(), "文件名里的内容被当成命令跑了"
+        self.cmd(self.a, "cd /usr", "")
+        self.p.wait(f"!!{self.node('/usr/bin')}&&!{self.node(h / 'proj/data')}", "去了别处就换一棵树")
+        self.p.click("#files .crumbs button:first-child")
+        self.p.wait(f"!!{self.node('/etc')}&&!!{self.node('/usr/bin')}", "点上面的路径往上走，原来那支还开着")
+        (h / "many").mkdir()
+        for i in range(2100):
+            (h / f"many/{i:04}").mkdir()
+        (h / "many/zz/.藏着").mkdir(parents=True)
+        self.cmd(self.a, "cd ~/many/zz/.藏着", "")
+        self.p.wait(f"{self.node(h / 'many/zz/.藏着')}?.classList.contains('here')", "东西太多、或者是隐藏的，自己在的地方也看得到")
+        self.p.wait("document.querySelector('.tree').innerText.includes('没列出来')", "说清楚没列全")
+        self.cmd(self.a, "cd ~/proj", "")
+        self.p.wait(f"!!{self.node(h / 'proj/page.html')}", "回来")
+        # 换到另一个终端，树也换
+        self.p.js("createSession({direction:'right'});true")
+        self.p.wait("window.webterm.views.size===2", "第二个终端")
+        b = self.ready(self.p.js("[...window.webterm.views.keys()][1]"))
+        self.cmd(b, "cd /usr/bin", "")
+        self.p.wait("document.querySelector('.crumbs button:last-child').textContent==='bin'", "跟着第二个")
+        self.p.js(f"{view(self.a)}.panel.setActive()")
+        self.p.wait(f"!!{self.node(h / 'proj/page.html')}", "切回来，跟着第一个")
+
+        # 程序在跑：不能 cd，但路径能填给它
+        self.type(self.a, "cat")
+        self.p.wait(mode_is(self.a, "stream"), "cat 在等输入")
+        self.p.wait(f"{self.node(h / 'proj/src')}?.textContent.includes('填入')&&!{self.node(h / 'proj/src')}.textContent.includes('进入')", "跑着程序时没有「进入」", 2)
+        self.click_node(h / "proj/page.html", "填入")
+        self.p.wait(f"{last(self.a)}.innerText.includes('page.html')", "路径给了正在跑的程序")
+        self.p.key("c", CTRL)
+        self.p.wait(mode_is(self.a, "idle"), "停下")
+        # 用户自己 tmux 里的，也跟
+        subprocess.run(["tmux", "-L", OUT, "-f", "/dev/null", "new-session", "-d", "-s", "mine", "-c", "/usr", "bash --norc"], check=True)
+        self.p.click('#sessions [data-session="tmux:mine"]')
+        self.p.wait(f"!!{self.node('/usr/bin')}", "自己 tmux 里的会话也跟着走")
+        self.p.js(f"{view(self.a)}.panel.setActive()")
+
+    def t22_peek(self):
+        h = self.home
+        self.click_node(h / "proj/page.html")
+        self.p.wait("document.querySelector('#peek .text')?.textContent.includes('<script>')", "网页按文字显示")
+        assert self.p.js("window.pwned") is None
+        self.p.js(f"place.open.add({json.dumps(str(h / 'proj/src'))});loadFiles();true")
+        self.click_node(h / "proj/src/main.py")
+        self.p.wait("document.querySelector('#peek .text')?.textContent.includes('你好，世界')", "看代码")
+        assert self.p.js("document.querySelector('#peek .numbers').textContent").split() == ["1", "2", "3", "4", "5"]
+        self.shot("files-text")
+        self.click_node(h / "proj/图 标.png")
+        self.p.wait("document.querySelector('#peek img')?.naturalWidth===192", "看图片")
+        self.shot("files-image")
+        self.p.js("setPrefs({theme:'night'});true")
+        time.sleep(0.4)
+        self.shot("files-night")
+        self.p.key("Escape")
+        self.p.wait("document.querySelector('#peek').hidden&&!document.querySelector('#files').hidden", "Esc 先关内容")
+        self.p.key("Escape")
+        self.p.wait(f"document.activeElement==={view(self.a)}.composer.input", "再按回到终端")
+        self.open()
+        self.ready(self.a)
+        self.p.wait("!document.querySelector('#files').hidden&&document.querySelectorAll('.tree .node').length>3", "刷新后还开着")
+        self.p.key("e", ALT)
+        self.p.wait("document.querySelector('#files').hidden", "Alt+E 关掉")
+        assert self.focused_input(self.a)
 
     def t16_arrange(self):
         self.ready(self.a)

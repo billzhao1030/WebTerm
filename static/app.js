@@ -321,9 +321,11 @@ function renderSide() {
     $('#new').title = `新建终端 ${chordLabel(keyFor('new'))}`;
     $('#new kbd').textContent = chordLabel(keyFor('new'));
     $('#settings-btn').title = `设置 ${chordLabel(keyFor('settings'))}`;
+    $('#files-btn').title = `看文件夹里有什么 ${chordLabel(keyFor('files'))}`;
     $('#side-btn').title = `${prefs.rail ? '展开' : '收起'}侧栏 ${chordLabel(keyFor('side'))}`;
     const active = dock.activePanel?.view.content;
     document.title = active ? `${active.label} — WebTerm` : 'WebTerm';
+    followFiles();
   });
 }
 const sideHeading = el('h3', { textContent: '你自己的 tmux' });
@@ -441,6 +443,7 @@ const ACTIONS = {
   grid: () => arrange(ARRANGE.grid),
   tabs: () => arrange(ARRANGE.tabs),
   side: () => setRail(!prefs.rail),
+  files: () => { setFiles(!prefs.files); if (prefs.files) tree.querySelector('.here, [role=treeitem]')?.focus(); else focusActive(); },
   raw: () => dock.activePanel?.view.content.toggleRaw?.(),
   clear: () => { const view = dock.activePanel?.view.content; if (view?.mode === 'idle') view.run('clear'); },
   bigger: () => resize(1),
@@ -472,4 +475,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) nudg
 // 中文字形是用到才下载的，到货以后让 xterm 把之前用备用字体画的重画一遍
 document.fonts.addEventListener('loadingdone', () => terms.forEach((term) => { term.clearTextureAtlas(); term.refresh(0, term.rows - 1); }));
 
+setFiles(prefs.files);
 loadFont().then(loadLayout);

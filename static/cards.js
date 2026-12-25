@@ -431,6 +431,7 @@ class CardView extends TermView {
     this.composer.setMode(mode, this.card);
     if (hadFocus && this.panel?.isActive) this.focusNow(); // 不等下一帧，不然这一下敲的字会丢
     if (this.live && this.sticky) this.scrollToEnd();
+    if (this.panel) renderSide();
   }
 
   toggleRaw() {
@@ -639,6 +640,16 @@ class Composer {
     const after = input.value.slice(input.selectionStart);
     input.value = input.value.slice(0, this.start) + word + after;
     input.setSelectionRange(this.start + word.length, this.start + word.length);
+    this.resize();
+  }
+
+  // 在光标处插进一个词，和前后的字隔开
+  insert(word) {
+    const { input } = this;
+    const [before, after] = [input.value.slice(0, input.selectionStart), input.value.slice(input.selectionEnd)];
+    const text = `${before}${before && !/\s$/.test(before) ? ' ' : ''}${word} `;
+    input.value = text + after.trimStart();
+    input.setSelectionRange(text.length, text.length);
     this.resize();
   }
 

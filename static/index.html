@@ -20,11 +20,13 @@
   <nav id="sessions"></nav>
   <footer>
     <button id="arrange-btn" title="左右并排、上下并排、网格"><span>排列</span></button>
+    <button id="files-btn"><span>文件</span></button>
     <button id="settings-btn"><span>设置</span></button>
   </footer>
   <div id="side-edge"></div>
 </aside>
 <main id="dock"></main>
+<aside id="files" hidden><div id="files-edge"></div><div id="peek" hidden></div></aside>
 <div id="arrange" class="menu" hidden></div>
 <dialog id="settings"></dialog>
 <div id="toast" role="status" hidden></div>
@@ -36,6 +38,7 @@
 <script src="/static/vendor/dockview-core.min.js"></script>
 <script src="/static/term.js"></script>
 <script src="/static/cards.js"></script>
+<script src="/static/files.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/settings.js"></script>
 </body>
