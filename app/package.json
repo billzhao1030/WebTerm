@@ -57,7 +57,8 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "buildUniversalInstaller": false
     },
     "linux": {
       "category": "Development",
