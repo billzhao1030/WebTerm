@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Monitor</title>
+<style>
+:root{
+  --bg:#0b0f17;--panel:#121826;--panel2:#161e2e;--line:#232d40;--ink:#e6ebf4;--ink2:#a7b1c4;--ink3:#6c778c;
+  --cpu:#5ea8ff;--mem:#b28cff;--gpu:#3fd29b;--vram:#ffb454;--net:#ff7ab6;--bad:#ff6b6b;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Noto Sans CJK SC",sans-serif;
+}
+@media (prefers-color-scheme:light){:root{
+  --bg:#f4f6fa;--panel:#ffffff;--panel2:#f7f9fc;--line:#e3e8f0;--ink:#131a26;--ink2:#4b5567;--ink3:#8a93a4;
+  --cpu:#2d7ff0;--mem:#8a5cf0;--gpu:#12a878;--vram:#e08a14;--net:#e0458f;
+}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);padding:18px 20px 40px}
+.wrap{max-width:1320px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+header h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+header .meta{color:var(--ink3);font-size:13px}
+.live{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12.5px;color:var(--ink2)}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--gpu);box-shadow:0 0 0 0 var(--gpu);animation:pulse 2s infinite}
+.live.stale i{background:var(--bad);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,210,155,.5)}70%{box-shadow:0 0 0 8px rgba(63,210,155,0)}100%{box-shadow:0 0 0 0 rgba(63,210,155,0)}}
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+.card h2{font-size:12px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h2 span{text-transform:none;letter-spacing:0;font-weight:500}
+.big{font:700 30px/1.1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.big small{font-size:14px;font-weight:600;color:var(--ink3);margin-left:4px}
+.sub{color:var(--ink2);font-size:12.5px;margin-top:2px;font-variant-numeric:tabular-nums}
+canvas.spark{width:100%;height:54px;display:block;margin-top:10px}
+canvas.chart{width:100%;height:120px;display:block;margin-top:6px}
+.bar{height:8px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;margin-top:8px}
+.bar > i{display:block;height:100%;border-radius:5px;transition:width .4s}
+.cores{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:4px;margin-top:4px}
+.core{height:30px;border-radius:5px;font:600 10px/30px var(--mono);text-align:center;color:var(--ink2);background:var(--panel2);border:1px solid var(--line);position:relative;overflow:hidden}
+.core b{position:absolute;inset:auto 0 0 0;opacity:.55}
+.core span{position:relative}
+.kv{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.kv b{color:var(--ink);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12.8px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--ink3);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.r,th.r{text-align:right}
+td.cmd{max-width:0;overflow:hidden;text-overflow:ellipsis;width:100%;color:var(--ink2)}
+td.cmd b{color:var(--ink);font-weight:600;margin-right:6px}
+td .mini{display:inline-block;width:60px;height:6px;border-radius:3px;background:var(--panel2);vertical-align:middle;margin-left:6px;overflow:hidden}
+td .mini i{display:block;height:100%}
+.tabs{display:inline-flex;gap:2px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+.tabs button{border:0;background:none;color:var(--ink2);font:600 11.5px var(--sans);padding:3px 10px;border-radius:6px;cursor:pointer}
+.tabs button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.empty{color:var(--ink3);padding:10px 8px;font-size:13px}
+.gpu-head{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-end}
+.pill{display:inline-block;font:600 10.5px var(--mono);padding:1px 6px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);color:var(--ink2)}
+.legend{display:flex;gap:12px;font-size:11.5px;color:var(--ink2)}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.mt{margin-top:14px}
+@media (max-width:1000px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g2{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){body{padding:12px}.g4{grid-template-columns:minmax(0,1fr)}.big{font-size:26px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1 id="host">System Monitor</h1>
+  <div class="meta" id="meta"></div>
+  <div class="live" id="live"><i></i><span id="age">连接中…</span></div>
+</header>
+
+<div class="grid g4">
+  <div class="card"><h2>CPU <span id="cpuCores"></span></h2><div class="big" id="cpuBig">–</div><div class="sub" id="cpuSub"></div><canvas class="spark" id="spCpu"></canvas></div>
+  <div class="card"><h2>内存</h2><div class="big" id="memBig">–</div><div class="sub" id="memSub"></div><canvas class="spark" id="spMem"></canvas></div>
+  <div class="card"><h2>GPU 利用率 <span id="gpuName"></span></h2><div class="big" id="gpuBig">–</div><div class="sub" id="gpuSub"></div><canvas class="spark" id="spGpu"></canvas></div>
+  <div class="card"><h2>显存</h2><div class="big" id="vramBig">–</div><div class="sub" id="vramSub"></div><canvas class="spark" id="spVram"></canvas></div>
+</div>
+
+<div class="grid g2 mt">
+  <div class="card">
+    <h2>每个核心 <span id="loadAvg"></span></h2>
+    <div class="cores" id="cores"></div>
+    <div class="kv" id="memKv"></div>
+  </div>
+  <div class="card" id="gpuCard">
+    <h2>GPU 详情 <span class="legend"><span><i style="background:var(--gpu)"></i>利用率</span><span><i style="background:var(--vram)"></i>显存</span></span></h2>
+    <div id="gpus"></div>
+  </div>
+</div>
+
+<div class="grid g2 mt">
+  <div class="card">
+    <h2>占用显存的进程 <span id="gpuProcN"></span></h2>
+    <table><thead><tr><th>PID</th><th>用户</th><th>进程</th><th class="r">显存</th><th>类型</th></tr></thead><tbody id="gpuProcs"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>进程 <span class="tabs" id="topTabs"><button class="on" data-k="cpu">按 CPU</button><button data-k="mem">按内存</button></span></h2>
+    <table><thead><tr><th>PID</th><th>用户</th><th>进程</th><th class="r">CPU</th><th class="r">内存</th></tr></thead><tbody id="top"></tbody></table>
+  </div>
+</div>
+
+<div class="grid g2 mt">
+  <div class="card">
+    <h2>网络 <span class="legend"><span><i style="background:var(--net)"></i>下行</span><span><i style="background:var(--cpu)"></i>上行</span></span></h2>
+    <div class="kv" id="netKv"></div>
+    <canvas class="chart" id="chNet"></canvas>
+  </div>
+  <div class="card"><h2>磁盘</h2><div id="disks"></div></div>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const H={ts:[],cpu:[],mem:[],gu:[],gm:[],rx:[],tx:[]};
+const MAX=600;
+let topKey='cpu', last=null, failures=0, lastOk=0;
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtMB=mb=>mb>=1024?(mb/1024).toFixed(1)+' GB':Math.round(mb)+' MB';
+const fmtBps=b=>b>=1048576?(b/1048576).toFixed(1)+' MB/s':b>=1024?(b/1024).toFixed(0)+' KB/s':Math.round(b)+' B/s';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmtUp(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+' 天 ':'')+h+' 小时 '+m+' 分'}
+function heat(p){return p<50?css('--gpu'):p<80?css('--vram'):css('--bad')}
+
+function push(h){
+  if(H.ts.length&&h.ts<=H.ts[H.ts.length-1])return;
+  H.ts.push(h.ts);H.cpu.push(h.cpu);H.mem.push(h.mem);
+  H.gu.push(h.gpu&&h.gpu[0]?h.gpu[0][0]:null);H.gm.push(h.gpu&&h.gpu[0]?h.gpu[0][1]:null);
+  H.rx.push(h.rx);H.tx.push(h.tx);
+  for(const k in H) if(H[k].length>MAX) H[k].shift();
+}
+
+function draw(canvas,series,colors,{max=100,fill=true}={}){
+  const dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w)return;
+  canvas.width=w*dpr;canvas.height=h*dpr;
+  const c=canvas.getContext('2d');c.scale(dpr,dpr);c.clearRect(0,0,w,h);
+  c.strokeStyle=css('--line');c.lineWidth=1;
+  for(const f of [.25,.5,.75]){c.beginPath();c.moveTo(0,Math.round(h*f)+.5);c.lineTo(w,Math.round(h*f)+.5);c.stroke()}
+  const m=max==='auto'?Math.max(1,...series.flat().filter(v=>v!=null))*1.15:max;
+  series.forEach((s,si)=>{
+    const n=s.length;if(n<2)return;
+    const span=Math.min(MAX,Math.max(n,90)),x=i=>w*(1-(n-1-i)/(span-1)), y=v=>h-2-(h-4)*Math.min(1,Math.max(0,v/m));
+    c.beginPath();let started=false;
+    s.forEach((v,i)=>{if(v==null)return;started?c.lineTo(x(i),y(v)):(c.moveTo(x(i),y(v)),started=true)});
+    c.strokeStyle=colors[si];c.lineWidth=1.6;c.lineJoin='round';c.stroke();
+    if(fill){c.lineTo(x(n-1),h);c.lineTo(x(s.findIndex(v=>v!=null)),h);c.closePath();
+      const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,colors[si]+'55');g.addColorStop(1,colors[si]+'00');c.fillStyle=g;c.fill()}
+  });
+}
+
+function drawAll(){
+  draw($('spCpu'),[H.cpu],[css('--cpu')]);
+  draw($('spMem'),[H.mem],[css('--mem')]);
+  draw($('spGpu'),[H.gu],[css('--gpu')]);
+  draw($('spVram'),[H.gm],[css('--vram')]);
+  draw($('chNet'),[H.rx,H.tx],[css('--net'),css('--cpu')],{max:'auto',fill:false});
+  document.querySelectorAll('canvas[data-gpu]').forEach(cv=>{
+    const i=+cv.dataset.gpu, s=gpuHist[i]||{u:[],m:[]};
+    draw(cv,[s.u,s.m],[css('--gpu'),css('--vram')],{fill:false});
+  });
+}
+const gpuHist={};
+
+function render(s){
+  last=s;
+  $('host').textContent=s.host;
+  $('meta').textContent=`${s.cpu_model} · 开机 ${fmtUp(s.uptime_s)}`;
+  document.title=`${s.cpu_pct.toFixed(0)}% CPU · ${s.host}`;
+  // CPU
+  $('cpuBig').innerHTML=`${s.cpu_pct.toFixed(1)}<small>%</small>`;
+  $('cpuCores').textContent=`${s.cpu_cores.length} 线程`;
+  $('cpuSub').textContent=`负载 ${s.load.join(' / ')}`;
+  $('loadAvg').textContent=`1/5/15 分钟负载 ${s.load.join(' · ')}`;
+  $('cores').innerHTML=s.cpu_cores.map((p,i)=>`<div class="core" title="cpu${i}: ${p}%"><b style="height:${p}%;background:${heat(p)}"></b><span>${Math.round(p)}</span></div>`).join('');
+  // Memory
+  $('memBig').innerHTML=`${s.mem_pct.toFixed(1)}<small>%</small>`;
+  $('memSub').textContent=`${fmtMB(s.mem_used_mb)} / ${fmtMB(s.mem_total_mb)}`;
+  $('memKv').innerHTML=`<span>已用 <b>${fmtMB(s.mem_used_mb)}</b></span><span>缓存 <b>${fmtMB(s.mem_cached_mb)}</b></span><span>总量 <b>${fmtMB(s.mem_total_mb)}</b></span><span>Swap <b>${fmtMB(s.swap_used_mb)} / ${fmtMB(s.swap_total_mb)}</b></span>`;
+  // GPU
+  const g=s.gpus[0];
+  if(g){
+    $('gpuBig').innerHTML=`${g.util_pct.toFixed(0)}<small>%</small>`;
+    $('gpuName').textContent=s.gpus.length>1?`${s.gpus.length} 张卡 · 显示 GPU 0`:g.name.replace('NVIDIA ','');
+    $('gpuSub').textContent=[g.temp_c!=null?g.temp_c+' °C':null,g.power_w!=null?`${g.power_w.toFixed(0)} / ${g.power_limit_w.toFixed(0)} W`:null].filter(Boolean).join(' · ');
+    $('vramBig').innerHTML=`${g.mem_pct.toFixed(1)}<small>%</small>`;
+    $('vramSub').textContent=`${fmtMB(g.mem_used_mb)} / ${fmtMB(g.mem_total_mb)}`;
+  } else {
+    ['gpuBig','vramBig'].forEach(k=>$(k).textContent='–');$('gpuSub').textContent='没有检测到 nvidia-smi';
+  }
+  s.gpus.forEach(x=>{const hh=gpuHist[x.index]||(gpuHist[x.index]={u:[],m:[]});hh.u.push(x.util_pct);hh.m.push(x.mem_pct);if(hh.u.length>MAX){hh.u.shift();hh.m.shift()}});
+  const gdiv=$('gpus');
+  if(gdiv.children.length!==s.gpus.length){
+    gdiv.innerHTML=s.gpus.map(x=>`<div class="mt" style="margin-top:${x.index?16:0}px"><div class="gpu-head"><div><span class="pill">GPU ${x.index}</span> <b>${esc(x.name)}</b></div><div class="kv" id="gkv${x.index}" style="margin-top:0"></div></div><canvas class="chart" data-gpu="${x.index}"></canvas></div>`).join('')||'<div class="empty">没有 GPU</div>';
+  }
+  s.gpus.forEach(x=>{const el=$('gkv'+x.index);if(el)el.innerHTML=`<span>利用率 <b>${x.util_pct.toFixed(0)}%</b></span><span>显存 <b>${fmtMB(x.mem_used_mb)} / ${fmtMB(x.mem_total_mb)}</b></span>${x.temp_c!=null?`<span>温度 <b>${x.temp_c} °C</b></span>`:''}${x.power_w!=null?`<span>功耗 <b>${x.power_w.toFixed(0)} W</b></span>`:''}${x.fan_pct!=null?`<span>风扇 <b>${x.fan_pct}%</b></span>`:''}`});
+  // GPU procs
+  const tot=g?g.mem_total_mb:1;
+  $('gpuProcN').textContent=s.gpu_procs.length?`${s.gpu_procs.length} 个`:'';
+  $('gpuProcs').innerHTML=s.gpu_procs.length?s.gpu_procs.map(p=>`<tr><td>${p.pid}</td><td>${esc(p.user)}</td><td class="cmd" title="${esc(p.cmd)}"><b>${esc(p.label)}</b>${esc(p.cmd)}</td><td class="r">${fmtMB(p.mem_mb)}<span class="mini"><i style="width:${Math.min(100,100*p.mem_mb/tot)}%;background:var(--vram)"></i></span></td><td><span class="pill">${p.ctx==='C'?'计算':p.ctx==='G'?'图形':p.ctx}</span></td></tr>`).join(''):'<tr><td colspan="5" class="empty">没有进程占用显存</td></tr>';
+  renderTop();
+  // Net & disks
+  $('netKv').innerHTML=`<span>下行 <b>${fmtBps(s.net_rx_bps)}</b></span><span>上行 <b>${fmtBps(s.net_tx_bps)}</b></span>`;
+  $('disks').innerHTML=s.disks.map(d=>`<div style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;font-size:13px"><b>${esc(d.path)}</b><span class="sub">${d.used_gb} / ${d.total_gb} GB · 剩 ${d.free_gb} GB</span></div><div class="bar"><i style="width:${d.pct}%;background:${heat(d.pct)}"></i></div></div>`).join('');
+  drawAll();
+}
+
+function renderTop(){
+  if(!last)return;
+  const rows=[...last.top].sort((a,b)=>topKey==='cpu'?b.cpu_pct-a.cpu_pct:b.rss_mb-a.rss_mb).slice(0,12);
+  const ncpu=last.cpu_cores.length;
+  $('top').innerHTML=rows.map(p=>`<tr><td>${p.pid}</td><td>${esc(p.user)}</td><td class="cmd" title="${esc(p.cmd)}"><b>${esc(p.label)}</b>${esc(p.cmd)}</td><td class="r">${p.cpu_pct.toFixed(0)}%<span class="mini"><i style="width:${Math.min(100,p.cpu_pct/ncpu)}%;background:var(--cpu)"></i></span></td><td class="r">${fmtMB(p.rss_mb)}</td></tr>`).join('');
+}
+$('topTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;topKey=b.dataset.k;document.querySelectorAll('#topTabs button').forEach(x=>x.classList.toggle('on',x===b));renderTop()});
+
+async function tick(){
+  if(document.hidden)return;
+  try{
+    const s=await fetch('/api/now',{cache:'no-store'}).then(r=>r.json());
+    failures=0;lastOk=Date.now();
+    push({ts:s.ts,cpu:s.cpu_pct,mem:s.mem_pct,gpu:s.gpus.map(g=>[g.util_pct,g.mem_pct]),rx:s.net_rx_bps,tx:s.net_tx_bps});
+    render(s);
+  }catch(e){failures++}
+}
+setInterval(()=>{
+  const live=$('live');
+  if(!last){return}
+  const age=(Date.now()-lastOk)/1000;
+  live.classList.toggle('stale',failures>2||age>5);
+  $('age').textContent=failures>2?'连接断开':age<2?'实时 · 每秒刷新':`${age.toFixed(0)} 秒前`;
+},500);
+
+(async()=>{
+  try{const hist=await fetch('/api/history').then(r=>r.json());
+    hist.forEach(h=>{push(h);(h.gpu||[]).forEach((x,i)=>{const hh=gpuHist[i]||(gpuHist[i]={u:[],m:[]});hh.u.push(x[0]);hh.m.push(x[1])})})}catch(e){}
+  await tick();
+  setInterval(tick,1000);
+})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+window.addEventListener('resize',drawAll);
+</script>
+</body>
+</html>
