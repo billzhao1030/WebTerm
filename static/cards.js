@@ -24,7 +24,15 @@ const shortPath = (path) => path.replace(/^\/home\/[^/]+(?=\/|$)/, '~');
 
 // t1、t2 这种是自动的名字，显示所在的文件夹更有用
 const isAuto = (name) => /^t\d+$/.test(name);
-const ownLabel = (name, cwd) => isAuto(name) ? shortPath(cwd).split('/').at(-1) || '/' : name;
+const folderName = (cwd) => shortPath(cwd).split('/').at(-1) || '/';
+// 几个终端在同名的文件夹里，就带上编号，不然分不清。返回编号，不用带就是 ''
+function twinNumber(name, cwd) {
+  if (!isAuto(name)) return '';
+  const twin = sessions.some((s) => s.own && s.name !== name && isAuto(s.name) && !s.title && !doomed.has(s.name)
+    && folderName(panelsByName.get(s.name)?.cwd || s.cwd) === folderName(cwd));
+  return twin ? name.slice(1) : '';
+}
+const ownLabel = (name, cwd) => isAuto(name) ? [folderName(cwd), twinNumber(name, cwd)].filter(Boolean).join(' ') : name;
 
 function duration(seconds) {
   if (seconds < 0.1) return '';
@@ -153,6 +161,7 @@ class Card {
     const button = (text, title, onclick) => el('button', { textContent: text, title, onclick });
     this.element = el('article', { className: 'card' },
       el('header', {}, el('span', { className: 'mark' }), this.title, this.meta,
+        el('time', { className: 'when', textContent: new Date(started * 1000).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit', hour12: false }) }),
         el('span', { className: 'actions' },
           button(t`复制输出`, t`把这条命令的输出复制走`, () => copyText(this.text)),
           button(t`再来一次`, t`把这条命令放进输入框`, () => actions.reuse(this.command)))),
@@ -448,8 +457,10 @@ class CardView extends TermView {
   get label() { return this.title || ownLabel(this.name, this.cwd); }
   get running() { return this.live && this.card ? this.card.command.trim().split(/\s+/)[0] : ''; }
 
+  get tabTitle() { return this.running ? `${this.label} · ${this.running}` : this.label; }
+
   updateTitle() {
-    this.panel.setTitle(this.running ? `${this.label} · ${this.running}` : this.label);
+    super.updateTitle();
     renderSide();
   }
 

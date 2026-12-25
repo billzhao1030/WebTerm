@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -835,7 +835,7 @@ class Run:
             self.p.wait(f"document.documentElement.lang.startsWith('{lang}')&&!!document.querySelector('#settings[open]')", f"换成 {lang}，还停在设置里")
         assert self.p.js("document.documentElement.lang") == "zh-CN", "跟随浏览器"
         pick("en")
-        for page in ("look", "font", "term", "keys", "app"):
+        for page in ("look", "font", "term", "files", "news", "keys", "app"):
             self.p.click(f"#settings [data-page={page}]")
             clean("settings-" + page)
         self.p.key("Escape")
@@ -1102,6 +1102,139 @@ class Run:
         x, y, w, h = self.p.rect(term(b))
         self.p.drag(*self.p.center(f'#sessions [data-session="{self.a}"] .badge'), x + w * 0.95, y + h / 2)
         self.p.wait(f"(r=>r.x>{x + 100}&&r.width>100)(document.querySelector({json.dumps(term(self.a))}).getBoundingClientRect())", "拖到右边分屏")
+
+    def t30_twins(self):
+        """同一个文件夹里开了几个，也分得清。"""
+        b = self.new()
+        name = lambda s: self.p.js(f"{side(s)}.querySelector('.name').textContent")
+        info = lambda s: f"{side(s)}?.querySelector('.info').textContent"
+        self.p.wait(f"{side(self.a)}.querySelector('.name').textContent==='home 1'&&{side(b)}.querySelector('.name').textContent==='home 2'", "两个都在 home，带上编号")
+        tabs = "[...document.querySelectorAll('.tab span')].map(n=>n.textContent).join()"
+        self.p.wait(f"{tabs}==='home 1,home 2'", "标签上也是")
+        assert self.p.js(f"{side(b)}.querySelector('.badge').textContent") == "h2"
+        go = lambda s: (self.p.js(f"openSession({json.dumps(s)});true"), self.ready(s))
+        go(self.a)
+        self.cmd(self.a, "echo 一二三", "一二三")
+        self.p.wait(f"{info(self.a)}==='❯ echo 一二三'", "第二行是最近的命令")
+        self.shot("twins")
+        go(b)
+        self.cmd(b, "cd repo", "")
+        self.p.wait(f"{tabs}==='home,repo'&&{side(self.a)}.querySelector('.name').textContent==='home'", "不重名就不带了，别的标签也跟着变")
+        self.p.js(f"panelOf({json.dumps(self.a)}).api.close();true")
+        time.sleep(0.8)  # 等布局存好
+        self.open()
+        self.p.wait(f"{info(self.a)}==='❯ echo 一二三 · 后台'", "没打开的也看得到")
+        self.p.js("setPrefs({sideInfo:'folder'});true")
+        self.p.wait(f"{info(self.a)}?.includes('/home')&&!{info(self.a)}?.includes('echo')", "也可以显示文件夹")
+        self.p.js("setPrefs({sideInfo:'command'});true")
+        self.ready(b)
+
+    def t31_download(self):
+        got = self.tmp / "downloads"
+        self.p.cdp("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(got))
+        (self.home / "取/里").mkdir(parents=True)
+        (self.home / "取/数据 1.csv").write_text("a,b\n" * 1000)
+        self.p.js("setFiles(true);setRoot(place.cwd.replace(/\\/repo$/,''));true")
+        path = self.home / "取/数据 1.csv"
+        self.click_node(self.home / "取")
+        self.p.wait(f"!!{self.node(path)}", "文件")
+        self.p.js(f"showNodeMenu({json.dumps(str(path))},false,900,200);true")
+        self.p.click("#row-menu [data-menu=download]")
+        self.until(lambda: (got / "数据 1.csv").exists() and (got / "数据 1.csv").read_text() == path.read_text(), "存到了电脑上")
+        self.p.js(f"showNodeMenu({json.dumps(str(self.home / '取'))},true,900,200);true")
+        self.p.click("#row-menu [data-menu=download]")
+        self.until(lambda: (got / "取.tar.gz").exists() and subprocess.run(["tar", "-tzf", got / "取.tar.gz"], capture_output=True, text=True).returncode == 0, "文件夹打成一个包")
+        assert not self.p.js("document.querySelector('#toast').innerText.includes('下载不了')")
+        self.p.js(f"download({json.dumps(str(self.home / '没有'))});true")
+        self.p.wait("document.querySelector('#toast').innerText.includes('下载不了')", "没成要说")
+        assert self.p.js("location.pathname") == "/" and self.p.js("window.webterm.views.size") > 0, "页面没被带走"
+        self.click_node(path)
+        self.p.wait("[...document.querySelectorAll('#peek header button')].some(b=>b.textContent==='下载')", "看文件时也能下载")
+        self.p.js("closeFile()")
+
+    def t32_more_settings(self):
+        name = self.p.js("dock.activePanel.view.content.name")
+        self.ready(name)
+        page = lambda p: (self.p.js("settingsDialog.open||openSettings();true"), self.p.click(f"#settings [data-page={p}]"))
+        put = lambda s: self.p.click(f"#settings [data-set='{s}']")
+        # 文件栏的排序和删除前先问
+        top = self.home / "取"
+        for i, (f, size) in enumerate((("a", 1), ("b", 300), ("c", 20))):
+            (top / f).write_text("x" * size)
+            os.utime(top / f, (1e9 + i, 1e9 + i))
+        os.utime(top / "数据 1.csv", (1, 1))
+        self.p.js("loadFiles();true")
+        shown = lambda want: self.p.wait(f"[...document.querySelectorAll('.tree .node')].filter(n=>n.dataset.path.startsWith({json.dumps(str(top) + '/')})).map(n=>n.querySelector('.name').textContent).join()==={json.dumps(want)}", want + self.p.js("';现在：'+[...document.querySelectorAll('.tree .node')].map(n=>n.innerText.replaceAll('\\n','|')).join()"))
+        shown("里,数据 1.csv,a,b,c")
+        page("files")
+        self.shot("settings-files")
+        put("sort=newest")
+        shown("里,c,b,a,数据 1.csv")
+        put("sort=size")
+        shown("里,数据 1.csv,b,c,a")
+        put("foldersFirst")
+        shown("数据 1.csv,b,c,a,里")
+        put("askDelete")
+        self.p.key("Escape")
+        self.p.js(f"trash({json.dumps(str(top / 'a'))});true")
+        self.p.wait("!!document.querySelector('dialog.ask')", "先问")
+        self.p.click("dialog.ask button[value=cancel]")
+        time.sleep(0.2)
+        assert (top / "a").exists()
+        self.p.js("setFiles(false);true")
+        # 提醒
+        page("news")
+        put("sound")
+        self.p.wait("audio?.state==='running'", "响一声")
+        put("notifyWhat=waiting")
+        self.p.wait("!document.querySelector('[data-set^=long]')", "只等 Claude 时不用选多久")
+        put("notifyWhat=done")
+        put("long=60")
+        self.shot("settings-news")
+        kinds = self.p.js("[['done',30],['done',90],['waiting',90]].map(([kind,seconds])=>wanted({kind,seconds}))")
+        assert kinds == [False, True, False], kinds
+        # 外观
+        page("look")
+        put("accent=custom")
+        self.p.js("(i=>{i.value='#ff0000';i.onchange()})(document.querySelector('[data-set=accentCustom]'));true")
+        self.p.wait("document.documentElement.style.getPropertyValue('--accent')==='#ff0000'", "自己挑的颜色")
+        put("theme=auto")
+        put("autoLight=mint")
+        self.p.wait("document.documentElement.dataset.theme==='mint'", "白天用薄荷")
+        self.p.cdp("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark"}])
+        put("autoDark=night")
+        self.p.wait("document.documentElement.dataset.theme==='night'", "晚上用夜蓝")
+        self.shot("settings-auto")
+        self.p.cdp("Emulation.setEmulatedMedia", features=[])
+        # 终端
+        page("term")
+        put("stamp")
+        put("copySelect")
+        put("start=custom")
+        self.p.click("[data-set=startPath]")
+        self.p.key("Backspace")
+        self.p.js("(i=>{i.value='~/取';i.onchange()})(document.querySelector('[data-set=startPath]'));true")
+        self.shot("settings-term2")
+        self.p.key("Escape")
+        self.cmd(name, "echo 选中我", "选中我")
+        assert self.p.js(f"/^\\d\\d:\\d\\d$/.test({last(name)}.querySelector('.when').innerText)"), "几点跑的"
+        self.p.js("window.copied=null;document.addEventListener('copy',()=>{window.copied=(document.activeElement.value??'')||getSelection().toString()},true);true")
+        x, y, w, h = self.p.js(f"(r=>[r.x,r.y,r.width,r.height])({last(name)}.querySelector('.output .line').getBoundingClientRect())")
+        self.p.drag(x + 1, y + h / 2, x + 100, y + h / 2)
+        self.p.wait("window.copied==='选中我'", "选中就复制")
+        assert self.p.js("getSelection().toString()") == "选中我", "复制完还选着"
+        c = self.new()
+        self.p.wait(f"{view(c)}.cwd.endsWith('/取')", "开在固定的文件夹")
+        # 设备之间：存成公用的，换一台（清掉这台的）再取
+        page("app")
+        self.p.js("[...document.querySelectorAll('#settings button')].find(b=>b.textContent.includes('存成公用的')).click()")
+        self.until(lambda: (self.tmp / "state/prefs.json").exists(), "存到服务器")
+        self.p.wait("(t=>{const r=t.getBoundingClientRect();return t.innerText.includes('存好了')&&t.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)??document.body)||t.matches(':popover-open')})(document.querySelector('#toast'))", "提示条在设置窗口上面")
+        self.shot("settings-app2")
+        self.p.js("setPrefs({...DEFAULTS,lang:prefs.lang});true")
+        self.p.js("[...document.querySelectorAll('#settings button')].find(b=>b.textContent==='用公用的设置').click()")
+        self.p.wait("prefs.stamp&&prefs.accentCustom==='#ff0000'&&prefs.startPath==='~/取'&&prefs.long==='60'&&prefs.autoLight==='mint'", "都换过来了")
+        self.p.key("Escape")
 
     def t27_phone(self):
         b = self.new()

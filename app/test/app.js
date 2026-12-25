@@ -160,7 +160,7 @@ async function main() {
       await app.shot('terminals');
     });
     await step('网页拿不到多余的权限', async () => {
-      assert.deepEqual(await app.js('[typeof connection, typeof require, typeof process, Object.keys(webtermApp).sort().join()]'), ['undefined', 'undefined', 'undefined', 'changeServer,fonts,notify,platform']);
+      assert.deepEqual(await app.js('[typeof connection, typeof require, typeof process, Object.keys(webtermApp).sort().join()]'), ['undefined', 'undefined', 'undefined', 'changeServer,fonts,notify,options,platform,setOption']);
     });
     await step('弹通知不会卡住 App', async () => {
       await app.js("void webtermApp.notify('WebTerm', 'test'); true");
@@ -168,6 +168,17 @@ async function main() {
         const alive = await Promise.race([app.js('webtermApp.fonts().then(Array.isArray)'), sleep(1500)]);
         assert.equal(alive, true, 'App 没有反应');
       }
+    });
+    await step('App 自己的设置', async () => {
+      await app.wait("typeof appOptions === 'object' && appOptions !== null", '读到设置');
+      await app.js("openSettings('app'); true");
+      await app.js("document.querySelector('[data-app=onTop]').click(); true");
+      await app.wait('appOptions.onTop === true && document.querySelector("[data-app=onTop]").checked', '打开了');
+      await app.shot('settings-app');
+      assert.equal(await app.js('webtermApp.options().then((o) => o.login === null)'), process.platform === 'linux');
+      await app.js("document.querySelector('[data-app=onTop]').click(); true");
+      await app.wait('appOptions.onTop === false', '关掉了');
+      await app.js("settingsDialog.close(); true");
     });
     await step('网页去不了别的网站', async () => {
       await app.js("location.href = 'ftp://example.invalid/'; true");
@@ -185,7 +196,7 @@ async function main() {
     await step('设置里能换一台电脑', async () => {
       await app.js("openSettings('app'); true");
       await app.shot('settings');
-      await app.js("document.querySelector('#settings .reset').click(); true");
+      await app.js("document.querySelector('#change-server').click(); true");
       await app.wait("location.protocol === 'file:'", '回到连接页');
     });
     await step('自己签的证书：先给你看指纹，信任了才连', async () => {

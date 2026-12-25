@@ -5,6 +5,7 @@
 
 import asyncio
 import hashlib
+import io
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import shlex
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -140,6 +142,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 200)
             items = {item["name"]: item for item in dirs[top]["items"]}
             self.assertEqual([item["dir"] for item in dirs[top]["items"]], [True] * 3 + [False] * 2, "文件夹在前")
+            self.assertTrue(all(abs(i.pop("mtime") - time.time()) < 60 for i in items.values() if i["mtime"]), "改动时间")
             self.assertEqual(items["sub"], {"name": "sub", "dir": True, "link": False, "items": [1, 1]})
             self.assertEqual(items["b.txt"]["size"], 5)
             self.assertEqual((items["断链"]["size"], items["断链"]["link"]), (None, True))
@@ -514,6 +517,86 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.look("/api/restore", kept=answer["kept"]))[0], 204)
             self.assertEqual(file.read_text(), "x")
         self.assertEqual(set(mine.glob("*/*")), before)
+
+    async def fetch(self, path, **headers):
+        async with self.http.post("/api/download", data={"path": json.dumps(str(path))}, headers=headers) as r:
+            return r.status, r.headers, await r.read()
+
+    async def test_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            big = os.urandom(3 << 20)
+            (tmp / "大 的\"%.bin").write_bytes(big)
+            status, headers, data = await self.fetch(tmp / "大 的\"%.bin")
+            self.assertEqual((status, data == big, headers["Content-Length"]), (200, True, str(len(big))))
+            self.assertEqual(headers["Content-Disposition"], "attachment; filename*=UTF-8''%E5%A4%A7%20%E7%9A%84%22%25.bin")
+            self.assertEqual((headers["Content-Type"], headers["X-Content-Type-Options"]), ("application/octet-stream", "nosniff"))
+            (tmp / "x.html").write_text("<script>1</script>")
+            self.assertEqual((await self.fetch(tmp / "x.html"))[1]["Content-Type"], "application/octet-stream")
+            odd = Path(os.fsdecode(os.fsencode(tmp) + b"/\xff"))
+            odd.write_bytes(b"")
+            self.assertEqual((await self.fetch(odd))[::2], (200, b""))
+            # 文件夹：打成一个包
+            folder = tmp / "-文件夹"
+            (folder / "里").mkdir(parents=True)
+            (folder / "里/a").write_text("A")
+            (tmp / "link").symlink_to(folder)
+            for path, name in ((folder, "-文件夹"), (tmp / "link", "link")):
+                status, headers, data = await self.fetch(path)
+                self.assertEqual((status, unquote(headers["Content-Disposition"].split("''")[1])), (200, f"{name}.tar.gz"))
+                with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+                    self.assertEqual(tar.extractfile("-文件夹/里/a").read(), b"A")
+            # 里面有读不了的：断开，不给一份缺东西的
+            (folder / "锁").write_text("x")
+            (folder / "锁").chmod(0)
+            with self.assertRaises(aiohttp.ClientError):
+                await self.fetch(folder)
+            self.assertEqual((await self.fetch(folder / "锁"))[0], 404)
+            os.mkfifo(tmp / "pipe")
+            for path, wanted in ((tmp / "pipe", 404), (tmp / "nope", 404), ("relative", 400), ("/", 400), (f"{tmp}/..", 400), (f"{tmp}/a\0", 400)):
+                self.assertEqual((await self.fetch(path))[0], wanted, path)
+            async with self.http.post("/api/download", data={"path": "不是 JSON"}) as r:
+                self.assertEqual(r.status, 400)
+            self.assertEqual((await self.fetch(tmp / "x.html", Origin="http://evil.example"))[0], 403)
+
+    async def test_last_command(self):
+        name = await self.create()
+
+        async def last():
+            async with self.http.get("/api/sessions") as r:
+                return next(s["last"] for s in await r.json() if s["name"] == name)
+
+        async def run(text, wanted):
+            tmux("send-keys", "-t", f"={name}:", "-l", text)
+            tmux("send-keys", "-t", f"={name}:", "Enter")
+
+            async def same():
+                return await last() == wanted
+            self.assertTrue(await eventually(same), f"{text!r}：{await last()!r}")
+
+        self.assertEqual(await last(), "")
+        await run("HISTCONTROL=ignoreboth", "HISTCONTROL=ignoreboth")  # Ubuntu 的默认
+        await run("echo 你好", "echo 你好")
+        await run("seq 40000", "seq 40000")  # 输出很多，记号早就被推远了
+        await asyncio.sleep(0.5)
+        self.assertEqual(await last(), "seq 40000")
+        await run(" echo secret", "seq 40000")  # 空格开头是不想留下的
+        await asyncio.sleep(0.3)
+        self.assertEqual(await last(), "seq 40000")
+        await run("true", "true")
+
+    async def test_shared_prefs_and_start_folder(self):
+        async with self.http.put("/api/prefs", json={"theme": "night"}) as r:
+            self.assertEqual(r.status, 204)
+        async with self.http.get("/api/prefs") as r:
+            self.assertEqual(await r.json(), {"theme": "night"})
+        async with self.http.put("/api/prefs", data=b"[1]") as r:
+            self.assertEqual(r.status, 400)
+        home = os.path.expanduser("~")
+        for cwd, wanted in (("~", home), ("~/没有这个", home), ("/usr/lib", "/usr/lib"), ("usr", home), ("/usr\0", home)):
+            name = await self.create(cwd=cwd)
+            async with self.http.get("/api/sessions") as r:
+                self.assertEqual(next(s["cwd"] for s in await r.json() if s["name"] == name), wanted, cwd)
 
     async def test_order(self):
         """自己排的先后：所有设备一样，改名不变，新开的在最后，记坏了也能用。"""

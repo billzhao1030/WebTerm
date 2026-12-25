@@ -444,6 +444,7 @@ class Engine:
         self.own = Tmux(own_socket, "-f", str(ROOT / "engine.conf"))
         self.outside = Tmux(outside_socket)
         self.logs = state_dir / "log"
+        self.commands = {}  # 录像 → (看到哪个文件, 看到哪里, 最近一条命令)
         self.order_file = state_dir / "order.json"  # 用户自己排的先后，所有设备共用
         self.watchers = [Watcher(self.own), Watcher(self.outside)]
 
@@ -462,12 +463,38 @@ class Engine:
             for s in sessions:
                 s["news"] = watcher.news.get(s["id"])
         attach = ["tmux", "attach", "-t"] if self.outside.socket == "default" else ["tmux", "-L", self.outside.socket, "attach", "-t"]
-        found = [{**s, "own": True} for s in own] + [
+        commands = await asyncio.to_thread(lambda: [self.last_command(s["log"]) for s in own])
+        found = [{**s, "own": True, "last": last} for s, last in zip(own, commands)] + [
             {**s, "name": OUTSIDE + s["name"], "own": False, "attach": shlex.join([*attach, s["name"]])} for s in outside]
         order = read_json(self.order_file, list) or []
         rank = {key: n for n, key in enumerate(order)}
         # 没排过的在后面，按开的先后；t2 在 t10 前面
         return sorted(found, key=lambda s: (not s["own"], rank.get(self.key(s), len(order)), s["created"], len(s["name"]), s["name"]))
+
+    RAN = re.compile(rb"\x1b\]7337;C;[^;\x07]*;[^;\x07]*;([A-Za-z0-9+/=]+)\x07")  # shell.bash 埋的记号
+    OVERLAP = 64 * 1024  # 上次读到的末尾可能是半个记号，往回多读一点
+
+    def last_command(self, log):
+        """从录像里找最近一条命令，只读上次以后新写的。空格开头、不进历史的命令不在里面。"""
+        if not log:
+            return ""
+        path, offset, command = self.commands.get(log, (None, 0, ""))
+        newest = None
+        try:
+            for segment in sorted((self.logs / log).iterdir(), reverse=True):
+                with open(segment, "rb") as file:
+                    file.seek(max(0, offset - self.OVERLAP) if segment == path else 0)
+                    found = self.RAN.findall(file.read())
+                    newest = newest or (segment, file.tell())
+                if found:
+                    command = base64.b64decode(found[-1]).decode("utf-8", "replace").strip()[:200]
+                if found or segment == path:
+                    break
+        except (OSError, ValueError):  # 刚好换段、刚好删掉，下次再看
+            return command
+        if newest:
+            self.commands[log] = (*newest, command)
+        return command
 
     @staticmethod
     def key(session):
@@ -506,6 +533,7 @@ class Engine:
             with contextlib.suppress(OSError):
                 if path.name not in live and time.time() - path.stat().st_mtime > 60:  # 太新的可能是别的请求正在建
                     shutil.rmtree(path)
+                    self.commands.pop(path.name, None)
 
 
 # ---------- 录像 ----------
@@ -776,14 +804,15 @@ def list_dir(path, deadline):
     entries.sort(key=lambda item: item[:3])
     items = []
     for is_file, _, _, entry in entries[:LIST_MAX]:
-        item = {"name": entry.name, "dir": not is_file, "link": entry.is_symlink()}
+        try:
+            info = entry.stat()
+        except OSError:  # 断掉的链接
+            info = None
+        item = {"name": entry.name, "dir": not is_file, "link": entry.is_symlink(), "mtime": info and int(info.st_mtime)}
         if not is_file:
             item["items"] = count_items(entry.path) if time.monotonic() < deadline else None
         else:
-            try:
-                item["size"] = entry.stat().st_size
-            except OSError:  # 断掉的链接
-                item["size"] = None
+            item["size"] = info and info.st_size
         items.append(item)
     return {"items": items, "more": max(0, len(entries) - LIST_MAX)}
 
@@ -805,10 +834,14 @@ def decode(data, cut):
     return data.decode("utf-8", "replace")
 
 
-def read_file(path):
+def open_file(path):
     # NONBLOCK：万一是管道，打开时不会一直等
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
-    info = os.fstat(fd)
+    return fd, os.fstat(fd)
+
+
+def read_file(path):
+    fd, info = open_file(path)
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
         return {"kind": "other", "size": None}
@@ -1003,7 +1036,8 @@ async def create_session(request):
         name, cwd = body.get("name"), body.get("cwd")
     except (ValueError, AttributeError):
         raise web.HTTPBadRequest(text=say("请求体要是 JSON 对象", "The body must be a JSON object"))
-    if not (isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd)):
+    cwd = os.path.expanduser(cwd) if isinstance(cwd, str) else ""
+    if not (os.path.isabs(cwd) and "\0" not in cwd and os.path.isdir(cwd)):
         cwd = str(Path.home())
     if name is None:
         name = await auto_name(engine, lambda name: engine.create(name, cwd))
@@ -1089,6 +1123,56 @@ async def show_file(request):
         raise web.HTTPNotFound(text=why(e))
 
 
+async def send_file(path, response, request):
+    fd, info = await asyncio.to_thread(open_file, path)
+    with open(fd, "rb") as file:
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(errno.EINVAL, say("这不是普通的文件", "Not a regular file"))
+        response.content_length = left = info.st_size
+        await response.prepare(request)
+        while left and (chunk := await asyncio.to_thread(file.read, min(left, 1 << 20))):
+            await response.write(chunk)
+            left -= len(chunk)
+    return not left
+
+
+async def send_folder(path, response, request):
+    os.listdir(path)  # 看不了的话，现在就说
+    tar = await asyncio.create_subprocess_exec("tar", "-czf", "-", "-C", os.path.dirname(path), "--", os.path.basename(path),
+                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        await response.prepare(request)
+        while chunk := await tar.stdout.read(1 << 18):
+            await response.write(chunk)
+        return await tar.wait() < 2  # 1 是打包的时候有文件在变，不要紧；2 是有东西读不了
+    finally:
+        if tar.returncode is None:
+            tar.kill()
+
+
+async def download(request):
+    """页面用表单来要，这样 Origin 也要对得上。总是当附件存下来，不在浏览器里打开。文件夹边打包边传。"""
+    try:
+        path = json.loads((await request.post())["path"])
+    except (ValueError, KeyError, TypeError):
+        path = None
+    if not is_path(path) or not is_file_name(os.path.basename(path)) or "\0" in path:
+        raise web.HTTPBadRequest(text=say("路径不对", "Bad path"))
+    folder = os.path.isdir(path)
+    name = quote(os.fsencode(os.path.basename(path) + (".tar.gz" if folder else "")), safe="")
+    response = web.StreamResponse(headers={"Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff",
+                                           "Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
+    try:
+        complete = await (send_folder(os.path.realpath(path), response, request) if folder else send_file(path, response, request))
+    except OSError as e:
+        if response.prepared:  # 对方不要了
+            raise
+        raise web.HTTPNotFound(text=why(e))
+    if not complete:  # 少了东西就断开，让浏览器说没下完，不能悄悄给一份不全的
+        request.transport.abort()
+    return response
+
+
 async def make_folder(request):
     folder = await body_of(request, "dir", is_path)
     name = await body_of(request, "name", is_file_name)
@@ -1148,20 +1232,24 @@ async def search(request):
     return web.json_response({"count": await tmux.search(session, text, step, turn) if text or step == "stop" else 0})
 
 
-async def get_layout(request):
-    return web.json_response(read_json(request.app[STATE_DIR] / "layout.json", dict))
+def get_saved(name):
+    async def get(request):
+        return web.json_response(read_json(request.app[STATE_DIR] / f"{name}.json", dict))
+    return get
 
 
-async def put_layout(request):
-    raw = await request.read()
-    try:
-        valid = isinstance(json.loads(raw), dict)
-    except ValueError:
-        valid = False
-    if not valid:
-        raise web.HTTPBadRequest(text=say("布局要是 JSON 对象", "The layout must be a JSON object"))
-    write_file(request.app[STATE_DIR] / "layout.json", raw)
-    return web.Response(status=204)
+def put_saved(name):
+    async def put(request):
+        raw = await request.read()
+        try:
+            valid = isinstance(json.loads(raw), dict)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise web.HTTPBadRequest(text=say("要是 JSON 对象", "Must be a JSON object"))
+        write_file(request.app[STATE_DIR] / f"{name}.json", raw)
+        return web.Response(status=204)
+    return put
 
 
 async def index(request):
@@ -1195,13 +1283,15 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_post("/api/dirs", show_dirs)
     app.router.add_post("/api/file", show_file)
     app.router.add_post("/api/upload", upload)
+    app.router.add_post("/api/download", download)
     app.router.add_post("/api/mkdir", make_folder)
     app.router.add_post("/api/trash", trash_path)
     app.router.add_post("/api/restore", restore_path)
     app.router.add_put("/api/order", arrange_sessions)
     app.router.add_post("/api/search", search)
-    app.router.add_get("/api/layout", get_layout)
-    app.router.add_put("/api/layout", put_layout)
+    for name in ("layout", "prefs"):  # 布局；公用的设置
+        app.router.add_get(f"/api/{name}", get_saved(name))
+        app.router.add_put(f"/api/{name}", put_saved(name))
     app.router.add_get("/ws", terminal)
     return app
 

@@ -61,7 +61,7 @@ const EN = {
   'tmux 的名字里有些字不能用，改成了「{}」': 'tmux cannot use some of those characters, so the name is now “{}”',
 
   // 提醒
-  '跑完了提醒我': 'Tell me when done', '命令跑了 10 秒以上才结束，或者 Claude Code、Codex 停下来等你的时候。你正看着的不提醒。': 'When a command that took over 10 seconds ends, or when Claude Code or Codex stops and waits for you. Not for the terminal you are looking at.',
+  
   '{} 跑完了，用了 {}': '{} finished in {}', '{} 停下来了，在等你': '{} is waiting for you', '{}：{}': '{}: {}', '跑完了 · {}': 'Finished · {}', '在等你': 'Waiting for you', '去看看': 'Show', '允许桌面通知': 'Allow desktop notifications',
   '现在这个网址是 http，浏览器不给弹桌面通知，只在侧栏和标题上标出来。用 https 网址或者桌面 App 就能弹。': 'This address is http, so the browser does not allow desktop notifications. You still see marks in the sidebar and title. Use the https address or the desktop app to get them.',
   '桌面通知被浏览器关掉了，要在网址左边的图标里打开。': 'The browser is blocking notifications. Allow them from the icon next to the address.', '这个 App 版本旧了，装一次新版就能弹桌面通知。': 'This version of the app is too old for desktop notifications. Install the new one to get them.',
@@ -111,6 +111,28 @@ const EN = {
   // 文件栏
   '还有 {} 项没列出来': '{} more not listed', '{} 项': (n) => `${n} ${n === 1 ? 'item' : 'items'}`, '空': 'empty', '这是一个链接': 'This is a link',
   '打开一个终端，这里就显示它所在的文件夹。': 'Open a terminal to see its folder here.', '这个文件夹是空的': 'This folder is empty',
+  '下载': 'Download', '打包下载': 'Download as .tar.gz', '下载不了：没有权限，或者已经不在了': 'Cannot download: no permission, or it is no longer there', '正在打包「{}」，边打包边下载': 'Packing “{}” while it downloads',
+  '删除「{}」？': 'Delete “{}”?', '会移到系统的回收站。': 'It goes to the system trash.',
+
+  // 后来加的设置
+  '白天用': 'By day', '晚上用': 'By night', '自己挑': 'Custom', '挑一个颜色': 'Pick a colour',
+  '侧栏第二行': 'Second line in the sidebar', '最近的命令': 'Last command', '所在的文件夹': 'Folder',
+  '固定的文件夹': 'A fixed folder', '哪个文件夹': 'Which folder', '比如 ~/Desktop/Projects。找不到的话就开在主目录。': 'Such as ~/Desktop/Projects. If it does not exist, terminals start in the home directory.',
+  '卡片上显示时间': 'Show times on cards', '每条命令是几点开始跑的': 'When each command started',
+  '选中就复制': 'Copy on select', '用鼠标选好文字，松手就复制了，不用再按 Ctrl+C': 'Selecting text with the mouse copies it, with no need for Ctrl+C',
+  '名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。': 'Names that start with a dot, such as .config. The eye at the top right of the file panel does the same.',
+  '排序': 'Sort', '按名字': 'By name', '最近改过的在前': 'Newest first', '大的在前': 'Largest first', '文件夹排在前面': 'Folders first',
+  '删除前先问': 'Ask before deleting', '不问的话，删完几秒内也能撤销，东西在系统的回收站里。': 'Without it, you can still undo for a few seconds, and things stay in the system trash.',
+  '提醒': 'Notices', '提醒我': 'Notify me', '在侧栏标一个橙点，标题上写个数。你正看着的那个终端不提醒。': 'An orange dot in the sidebar and a count in the title. Not for the terminal you are looking at.',
+  '什么时候': 'When', '都提醒': 'Both', '只在 Claude Code、Codex 等我时': 'Only when Claude Code or Codex waits', '只在命令跑完时': 'Only when a command finishes',
+  '命令跑了多久才算': 'Commands longer than', '10 秒': '10 seconds', '1 分钟': '1 minute', '5 分钟': '5 minutes',
+  '响一声': 'Play a sound', 'http 网址弹不了桌面通知，但是能响。': 'Works on http addresses too, where desktop notifications do not.',
+  '总在最前面': 'Always on top', '别的窗口盖不住它': 'Other windows cannot cover it', '开机自动打开': 'Open at login',
+  '设备之间': 'Between devices', '把这台的设置存成公用的': 'Share these settings', '用公用的设置': 'Use the shared settings',
+  '每台设备各记各的设置。想让几台一样，就在一台上存，在别的上面用。语言和快捷键除外。': 'Each device keeps its own settings. To make them match, share them on one device and use them on the others. Language and shortcuts are not included.',
+  '存好了。在别的设备上打开这一页，点「用公用的设置」': 'Saved. Open this page on another device and click “Use the shared settings”',
+  '还没有存过公用的设置': 'No settings have been shared yet', '换成公用的设置了': 'Now using the shared settings',
+
   '新文件夹的名字': 'New folder name', '在里面新建文件夹': 'New folder inside', '在终端所在的文件夹里新建文件夹': "New folder in the terminal's folder", '把路径填进终端': 'Put the path in the terminal',
   '「{}」移到了回收站': 'Moved “{}” to the trash', '终端正在这个文件夹里，先 cd 到别处再删': 'The terminal is in this folder. cd somewhere else before deleting it.',
   '建好了。名字以点开头，点右上角的眼睛才看得见': 'Created. The name starts with a dot, so click the eye at the top right to see it',
@@ -119,7 +141,7 @@ const EN = {
   '终端里有程序在跑，等它结束再进': 'A program is running in the terminal. Wait for it to finish',
   '（空文件）': '(empty file)', '这个文件不是文字或图片，这里看不了。': 'This file is neither text nor an image, so it cannot be shown here.', '文件太大，只显示了前 512 KB。': 'Large file, showing the first 512 KB only.',
   '复制路径': 'Copy path', '关闭 Esc': 'Close (Esc)', '显示点开头的隐藏文件': 'Show hidden files', '不显示点开头的隐藏文件': 'Hide hidden files', '显示隐藏文件': 'Show hidden files',
-  '文件栏里名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。': 'Names that start with a dot, such as .config, in the file panel. The eye at its top right does the same.', '回到终端现在的文件夹': 'Back to the terminal’s folder',
+  '回到终端现在的文件夹': 'Back to the terminal’s folder',
   '全部再展开一层': 'Expand one more level', '全部收起': 'Collapse all', '关掉这一栏': 'Close this panel',
 };
 

@@ -121,6 +121,7 @@ function chordLabel(chord) {
 // ---------- 设置项 ----------
 
 const WEIGHTS = { 300: t`细`, 400: t`常规`, 500: t`中等`, 600: t`半粗`, 700: t`粗` };
+const pick = (table, page) => Object.fromEntries(Object.entries(table).filter(([, theme]) => theme.page === page));
 const labels = (table) => Object.fromEntries(Object.entries(table).map(([key, { label }]) => [key, label]));
 
 // type：choice 选一个；range 拖动；toggle 开关；text 填字。when 不成立时不显示
@@ -128,7 +129,11 @@ const SETTINGS = {
   look: { title: t`外观`, items: {
     lang: { label: LANG === 'zh' ? '语言 / Language' : t`语言`, type: 'choice', value: 'auto', options: { auto: t`跟随浏览器`, zh: '简体中文', en: 'English' } }, // 见 i18n.js
     theme: { label: t`主题`, type: 'choice', value: 'light', options: { auto: t`跟随系统`, ...labels(THEMES) } },
-    accent: { label: t`强调色`, type: 'choice', value: 'theme', options: { theme: t`跟主题`, '#0969da': t`蓝`, '#7c4dff': t`紫`, '#d6336c': t`玫红`, '#d9480f': t`橙`, '#2b8a3e': t`绿` } },
+    autoLight: { label: t`白天用`, type: 'choice', value: 'light', options: labels(pick(THEMES, 'light')), when: (p) => p.theme === 'auto' },
+    autoDark: { label: t`晚上用`, type: 'choice', value: 'dark', options: labels(pick(THEMES, 'dark')), when: (p) => p.theme === 'auto' },
+    accent: { label: t`强调色`, type: 'choice', value: 'theme', options: { theme: t`跟主题`, '#0969da': t`蓝`, '#7c4dff': t`紫`, '#d6336c': t`玫红`, '#d9480f': t`橙`, '#2b8a3e': t`绿`, custom: t`自己挑` } },
+    accentCustom: { label: t`挑一个颜色`, type: 'color', value: '#0b7285', when: (p) => p.accent === 'custom' },
+    sideInfo: { label: t`侧栏第二行`, type: 'choice', value: 'command', options: { command: t`最近的命令`, folder: t`所在的文件夹` } },
     density: { label: t`疏密`, type: 'choice', value: 'cozy', options: { cozy: t`宽松`, compact: t`紧凑` }, hint: t`卡片之间留多少空` },
     radius: { label: t`圆角`, type: 'range', value: 12, min: 0, max: 20, step: 2, unit: 'px' },
   } },
@@ -143,13 +148,26 @@ const SETTINGS = {
     ligatures: { label: t`连字`, type: 'toggle', value: false, hint: t`把 => 和 != 画成一个符号，只在卡片里有` },
   } },
   term: { title: t`终端`, items: {
-    start: { label: t`新终端开在`, type: 'choice', value: 'here', options: { here: t`当前终端的目录`, home: t`主目录` } },
+    start: { label: t`新终端开在`, type: 'choice', value: 'here', options: { here: t`当前终端的目录`, home: t`主目录`, custom: t`固定的文件夹` } },
+    startPath: { label: t`哪个文件夹`, type: 'text', value: '~', hint: t`比如 ~/Desktop/Projects。找不到的话就开在主目录。`, when: (p) => p.start === 'custom' },
     fold: { label: t`输出超过多少行折叠`, type: 'choice', value: '40', options: { 20: '20', 40: '40', 100: '100', 0: t`不折叠` } },
     undo: { label: t`关闭后几秒内可撤销`, type: 'choice', value: '5', options: { 0: t`立刻结束`, 5: t`5 秒`, 15: t`15 秒`, 30: t`30 秒` } },
-    notify: { label: t`跑完了提醒我`, type: 'toggle', value: true, hint: t`命令跑了 10 秒以上才结束，或者 Claude Code、Codex 停下来等你的时候。你正看着的不提醒。` },
-    dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`文件栏里名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
+    stamp: { label: t`卡片上显示时间`, type: 'toggle', value: false, hint: t`每条命令是几点开始跑的` },
+    copySelect: { label: t`选中就复制`, type: 'toggle', value: false, hint: t`用鼠标选好文字，松手就复制了，不用再按 Ctrl+C` },
     cursor: { label: t`光标`, type: 'choice', value: 'block', options: { block: t`方块`, bar: t`竖线`, underline: t`下划线` }, hint: t`用在 Claude Code 这种占满屏幕的程序里，程序自己也可能改它` },
     blink: { label: t`光标闪烁`, type: 'toggle', value: false },
+  } },
+  files: { title: t`文件`, items: {
+    dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
+    sort: { label: t`排序`, type: 'choice', value: 'name', options: { name: t`按名字`, newest: t`最近改过的在前`, size: t`大的在前` } },
+    foldersFirst: { label: t`文件夹排在前面`, type: 'toggle', value: true },
+    askDelete: { label: t`删除前先问`, type: 'toggle', value: false, hint: t`不问的话，删完几秒内也能撤销，东西在系统的回收站里。` },
+  } },
+  news: { title: t`提醒`, items: {
+    notify: { label: t`提醒我`, type: 'toggle', value: true, hint: t`在侧栏标一个橙点，标题上写个数。你正看着的那个终端不提醒。` },
+    notifyWhat: { label: t`什么时候`, type: 'choice', value: 'all', options: { all: t`都提醒`, waiting: t`只在 Claude Code、Codex 等我时`, done: t`只在命令跑完时` }, when: (p) => p.notify },
+    long: { label: t`命令跑了多久才算`, type: 'choice', value: '10', options: { 10: t`10 秒`, 30: t`30 秒`, 60: t`1 分钟`, 300: t`5 分钟` }, when: (p) => p.notify && p.notifyWhat !== 'waiting' },
+    sound: { label: t`响一声`, type: 'toggle', value: false, hint: t`http 网址弹不了桌面通知，但是能响。`, when: (p) => p.notify },
   } },
 };
 
@@ -159,6 +177,7 @@ const DEFAULTS = Object.fromEntries(Object.entries(ITEMS).map(([key, { value }])
 function valid(key, value) {
   const { type, options, min, max, value: normal } = ITEMS[key];
   if (type === 'choice') return Object.hasOwn(options, value);
+  if (type === 'color') return /^#[0-9a-f]{6}$/i.test(value);
   if (type === 'range') return value >= min && value <= max;
   return typeof value === typeof normal;
 }
@@ -186,8 +205,9 @@ const keyFor = (action) => prefs.keys[action] ?? KEYS[action].key;
 // ---------- 变成页面的样子 ----------
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
-const themeName = () => prefs.theme === 'auto' ? (systemDark.matches ? 'dark' : 'light') : prefs.theme;
+const themeName = () => prefs.theme === 'auto' ? (systemDark.matches ? prefs.autoDark : prefs.autoLight) : prefs.theme;
 const theme = () => THEMES[themeName()];
+const accent = () => prefs.accent === 'custom' ? prefs.accentCustom : prefs.accent;
 
 const quoted = (names) => names.split(/[,，]/).map((name) => name.replace(/["'\\;{}]/g, '').trim()).filter(Boolean).map((name) => `"${name}"`).join(', ');
 const family = (table, key, custom) => key === 'custom' ? quoted(custom) : table[key].family;
@@ -212,10 +232,11 @@ function paintPage() {
   const { page, colors } = theme();
   Object.assign(root.dataset, { page, theme: themeName(), density: prefs.density });
   root.classList.toggle('ligatures', prefs.ligatures);
+  root.classList.toggle('stamps', prefs.stamp);
   const set = (name, value) => value === null ? root.style.removeProperty(name) : root.style.setProperty(name, value);
   set('--term', colors.background);
   set('--text', colors.foreground);
-  set('--accent', prefs.accent === 'theme' ? null : page === 'dark' ? `color-mix(in srgb, ${prefs.accent} 65%, white)` : prefs.accent);
+  set('--accent', prefs.accent === 'theme' ? null : page === 'dark' ? `color-mix(in srgb, ${accent()} 65%, white)` : accent());
   set('--mono', fontFamily());
   set('--weight', prefs.weight);
   set('--wide', `${widthOf('中', fontFamily()) / 100}em`); // 一个汉字的宽度，卡片靠它把汉字撑到正好两格，表格才对得齐

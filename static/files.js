@@ -21,6 +21,12 @@ const inside = (path, folder) => path === folder || path.startsWith(folder === '
 const parents = (path) => path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/') || '/').slice(0, path === '/' ? 1 : undefined);
 const byName = new Intl.Collator('zh-CN', { numeric: true }).compare;
 
+const SORT = {
+  name: (a, b) => a.name.startsWith('.') - b.name.startsWith('.'),
+  newest: (a, b) => (b.mtime ?? 0) - (a.mtime ?? 0),
+  size: (a, b) => (b.size ?? -1) - (a.size ?? -1),
+};
+
 function readable(bytes) {
   if (bytes === null) return '';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -95,7 +101,7 @@ function* visible(path = place.root, level = 1) {
   const way = path !== place.cwd && inside(place.cwd, path) ? place.cwd.slice(join(path, '').length).split('/')[0] : null;
   const found = listing.items.filter(({ name }) => prefs.dotfiles || name === way || !name.startsWith('.'));
   if (way && !found.some(({ name }) => name === way)) found.push({ name: way, dir: true, link: false, items: null });
-  const items = found.sort((a, b) => b.dir - a.dir || a.name.startsWith('.') - b.name.startsWith('.') || byName(a.name, b.name));
+  const items = found.sort((a, b) => (prefs.foldersFirst && b.dir - a.dir) || SORT[prefs.sort](a, b) || byName(a.name, b.name));
   for (const item of items) {
     const at = join(path, item.name);
     const open = item.dir && isOpen(at);
@@ -143,7 +149,8 @@ function renderFiles() {
   if (making) return;
   const list = place ? [...visible()] : [];
   const problem = !place ? t`打开一个终端，这里就显示它所在的文件夹。` : listings.get(place.root)?.error ?? (listings.has(place.root) && !list.length ? t`这个文件夹是空的` : '');
-  const next = JSON.stringify([place?.root, place?.cwd, list, problem, peeking, prefs.dotfiles, canEnter()]);
+  const seen = prefs.sort === 'newest' ? list : list.map(({ mtime, ...rest }) => rest); // 只有时间变了，又看不见，就别重画
+  const next = JSON.stringify([place?.root, place?.cwd, seen, problem, peeking, prefs.dotfiles, prefs.sort, canEnter()]);
   if (next !== shown) {
     shown = next;
     const focused = tree.contains(document.activeElement) ? document.activeElement.closest('.node') : null;
@@ -174,7 +181,7 @@ function renderCrumbs() {
 
 const canEnter = () => activeView()?.mode === 'idle';
 
-function createNode({ note, name, path, level, dir, link, open, items, size, error }) {
+function createNode({ note, name, path, level, dir, link, open, items, size, mtime, error }) {
   const node = el('div', { className: 'node', tabIndex: -1 });
   node.style.setProperty('--level', level);
   node.dataset.path = path;
@@ -191,7 +198,7 @@ function createNode({ note, name, path, level, dir, link, open, items, size, err
   node.classList.toggle('here', path === place.cwd);
   node.classList.toggle('peeking', path === peeking);
   const count = items && items[0] + (prefs.dotfiles ? items[1] : 0);
-  const about = error ?? (dir ? (items ? (count >= 1000 ? '999+' : count ? t`${count} 项` : t`空`) : '') : readable(size));
+  const about = error ?? (dir ? (items ? (count >= 1000 ? '999+' : count ? t`${count} 项` : t`空`) : '') : prefs.sort === 'newest' && mtime ? new Date(mtime * 1000).toLocaleString(document.documentElement.lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : readable(size));
   const act = (label, title, run) => el('button', { textContent: label, title, tabIndex: -1, onclick: (event) => { event.stopPropagation(); run(); } });
   node.title = [path, link && t`这是一个链接`].filter(Boolean).join('\n');
   node.append(icon(dir ? (open ? 'down' : 'next') : 'none'), icon(dir ? 'folder' : 'file'),
@@ -245,7 +252,17 @@ function insert(paths, view = activeView()) {
   focusActive();
 }
 
-// ---------- 新建文件夹和删除 ----------
+// ---------- 下载、新建文件夹和删除 ----------
+
+// 用表单要，浏览器自己存，多大的文件都不经过网页的内存。成了的话隐藏框里什么都不会出现，出现了就是没成
+function download(path, dir) {
+  const form = el('form', { method: 'post', action: '/api/download', target: 'download', hidden: true }, el('input', { name: 'path', value: JSON.stringify(path) }));
+  $('#download').onload = () => toast(t`下载不了：没有权限，或者已经不在了`, { ms: 6000 });
+  document.body.append(form);
+  form.submit();
+  form.remove();
+  if (dir) toast(t`正在打包「${path.split('/').at(-1)}」，边打包边下载`, { ms: 4000 });
+}
 
 function showNodeMenu(path, dir, x, y) {
   nodeAt(path)?.focus({ preventScroll: true });
@@ -253,6 +270,7 @@ function showNodeMenu(path, dir, x, y) {
     dir && canEnter() && path !== place.cwd && ['enter', t`进入`, () => enter(path)],
     ['insert', t`把路径填进终端`, () => insert(path)],
     ['copy', t`复制路径`, () => copyText(path)],
+    ['download', dir ? t`打包下载` : t`下载`, () => download(path, dir)],
     dir && ['mkdir', t`在里面新建文件夹`, () => makeFolder(path)],
     ['trash', t`删除`, () => trash(path), 'danger'],
   ]);
@@ -310,11 +328,13 @@ async function makeFolder(folder) {
 // 挪进系统的回收站，所以不用先问，点错了能撤销
 async function trash(path) {
   if (inside(place.cwd, path)) return toast(t`终端正在这个文件夹里，先 cd 到别处再删`, { ms: 5000 });
+  const name = path.split('/').at(-1);
+  if (prefs.askDelete && await ask(t`删除「${name}」？`, t`会移到系统的回收站。`, [['end', t`删除`, 'danger'], ['cancel', t`取消`]]) !== 'end') return;
   try {
     const { kept } = await api('POST', '/api/trash', { path });
     if (peeking && inside(peeking, path)) closeFile();
     const undo = () => api('POST', '/api/restore', { kept }).catch(toastError).finally(loadFiles);
-    toast(t`「${path.split('/').at(-1)}」移到了回收站`, { button: t`撤销`, onClick: undo, ms: 8000 });
+    toast(t`「${name}」移到了回收站`, { button: t`撤销`, onClick: undo, ms: 8000 });
   } catch (error) {
     toastError(error);
   }
@@ -348,6 +368,7 @@ async function openFile(path) {
     el('header', {}, el('b', { textContent: name, title: path }), el('span', { className: 'about', textContent: about }),
       el('button', { textContent: t`填入`, title: t`把路径填进终端的输入框`, onclick: () => insert(path) }),
       el('button', { textContent: t`复制路径`, onclick: () => copyText(path) }),
+      ...(file.kind === 'error' ? [] : [el('button', { textContent: t`下载`, onclick: () => download(path) })]),
       el('button', { className: 'plain', title: t`关闭 Esc`, onclick: closeFile }, icon('close'))),
     body, ...(file.cut ? [el('p', { className: 'hint', textContent: t`文件太大，只显示了前 512 KB。` })] : []));
   peek.hidden = false;

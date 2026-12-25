@@ -9,7 +9,8 @@ let seen = {};
 try { seen = JSON.parse(localStorage.getItem('seen')) ?? {}; } catch { /* 当作都没看过 */ }
 
 const looking = (address) => document.hasFocus() && activeView()?.name === address;
-const newsOf = (session) => prefs.notify && session.news && !(seen[keyOf(session)] >= session.news.at) ? session.news : null;
+const wanted = ({ kind, seconds }) => kind === 'done' ? prefs.notifyWhat !== 'waiting' && seconds >= Number(prefs.long) : prefs.notifyWhat !== 'done';
+const newsOf = (session) => prefs.notify && session.news && wanted(session.news) && !(seen[keyOf(session)] >= session.news.at) ? session.news : null;
 const newsText = ({ kind, program, seconds }) => kind === 'done' ? t`${program} 跑完了，用了 ${duration(seconds)}` : t`${program} 停下来了，在等你`;
 // 侧栏那一行窄，写短一点
 const newsBrief = ({ kind, seconds }) => kind === 'done' ? t`跑完了 · ${duration(seconds)}` : t`在等你`;
@@ -34,7 +35,25 @@ function checkNews() {
   }
 }
 
+// 两个音，自己合成，不用带声音文件
+let audio;
+function ring() {
+  audio ??= new AudioContext();
+  audio.resume();
+  [[784, 0], [1047, 0.13]].forEach(([pitch, delay]) => {
+    const [tone, volume, at] = [audio.createOscillator(), audio.createGain(), audio.currentTime + 0.02 + delay];
+    tone.frequency.value = pitch;
+    volume.gain.setValueAtTime(0, at);
+    volume.gain.linearRampToValueAtTime(0.18, at + 0.01);
+    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(at);
+    tone.stop(at + 0.5);
+  });
+}
+
 function tell(session, news) {
+  if (prefs.sound) ring();
   const label = panelOf(session.name)?.view.content.label ?? (session.title || (session.own ? ownLabel(session.name, session.cwd) : bareName(session.name)));
   const go = () => { window.focus(); openSession(session.name, undefined, session); };
   if (document.hasFocus()) {

@@ -19,7 +19,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 const configFile = path.join(app.getPath('userData'), 'webterm.json');
 // url 上次连的；recent 连过的；certs 你点过信任的证书：主机名 → 指纹
-const config = { url: '', recent: [], certs: {}, bounds: { width: 1280, height: 820 }, maximized: false };
+const config = { url: '', recent: [], certs: {}, bounds: { width: 1280, height: 820 }, maximized: false, onTop: false };
 try { Object.assign(config, JSON.parse(fs.readFileSync(configFile, 'utf8'))); } catch { /* 第一次打开 */ }
 
 function save() {
@@ -70,6 +70,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   if (config.maximized) win.maximize();
+  win.setAlwaysOnTop(config.onTop);
   win.on('close', () => {
     config.bounds = win.getNormalBounds();
     config.maximized = win.isMaximized();
@@ -115,6 +116,20 @@ ipcMain.handle('connect:trust', (event) => {
 });
 ipcMain.on('servers', () => showConnect());
 ipcMain.handle('fonts', () => isMac ? terminalFonts() : []);
+
+// 设置里「App」那一页的开关。Linux 上没有统一的开机启动，不给
+const canLogin = isMac || process.platform === 'win32';
+const options = () => ({ onTop: config.onTop, login: canLogin ? app.getLoginItemSettings().openAtLogin : null });
+ipcMain.handle('options', options);
+ipcMain.handle('option', (_event, name, value) => {
+  if (name === 'onTop') {
+    config.onTop = value === true;
+    win.setAlwaysOnTop(config.onTop);
+    save();
+  }
+  if (name === 'login' && canLogin) app.setLoginItemSettings({ openAtLogin: value === true });
+  return options();
+});
 
 // 网页要是 http 的，自己弹不了通知，所以由 App 来弹。点了才有回音
 const notes = new Set(); // 留着引用，不然被回收以后点了没反应

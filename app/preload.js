@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('webtermApp', {
   platform: process.platform,
   fonts: () => ipcRenderer.invoke('fonts'),
   notify: (title, body) => ipcRenderer.invoke('notify', title, body),
+  options: () => ipcRenderer.invoke('options'),
+  setOption: (name, value) => ipcRenderer.invoke('option', name, value),
   changeServer: () => ipcRenderer.send('servers'),
 });
 

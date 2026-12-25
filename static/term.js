@@ -56,11 +56,14 @@ function icon(name) {
 let toastTimer;
 function toast(message, { button, onClick, ms = 2500 } = {}) {
   const box = $('#toast');
+  const hide = () => { box.hidden = true; };
   box.replaceChildren(el('span', { textContent: message }));
-  if (button) box.append(el('button', { textContent: button, onclick: () => { box.hidden = true; onClick(); } }));
+  if (button) box.append(el('button', { textContent: button, onclick: () => { hide(); onClick(); } }));
   box.hidden = false;
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover(); // 设置窗口开着时也要在它上面
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, ms);
+  toastTimer = setTimeout(hide, ms);
 }
 const toastError = (error) => toast(error.message, { ms: 6000 });
 
@@ -83,6 +86,7 @@ async function api(method, path, body) {
 // http 页面没有 navigator.clipboard，只有这个老办法能用
 function execCopy(text) {
   const before = document.activeElement;
+  const picked = getSelection().rangeCount ? getSelection().getRangeAt(0) : null;
   const area = el('textarea', { value: text });
   area.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
   document.body.append(area);
@@ -91,6 +95,7 @@ function execCopy(text) {
   try { ok = document.execCommand('copy'); } catch { /* 当作没复制成 */ }
   area.remove();
   before?.focus();
+  if (picked && !picked.collapsed) { getSelection().removeAllRanges(); getSelection().addRange(picked); } // 选中的还选着
   return ok;
 }
 
@@ -100,6 +105,16 @@ async function copyText(text) {
   if (ok || execCopy(text)) toast(t`已复制 ${[...text].length} 个字`);
   else toast(t`浏览器拦住了自动复制`, { button: t`点一下复制`, ms: 15000, onClick: () => { copyText(text); focusActive(); } });
 }
+
+// 设置里的「选中就复制」
+document.addEventListener('pointerup', ({ target, button }) => {
+  const view = panelsByName.get(target.closest?.('.term')?.dataset.session);
+  if (!prefs.copySelect || button || !view || target.closest('button, textarea')) return;
+  setTimeout(() => { // 等浏览器和 xterm 把选区定下来
+    const text = view.deck?.contains(getSelection().anchorNode) ? getSelection().toString() : view.term.getSelection();
+    if (text.trim()) copyText(text);
+  });
+});
 
 // OSC 52：tmux 里选中文字后靠它把内容交给终端。格式是「目标;base64」，内容为 ? 表示想读剪贴板，不给读。
 function onOsc52(data) {
@@ -259,7 +274,8 @@ class TermView {
   // title 是旧版另存的显示名，改过一次名就没有了
   get label() { return this.title || this.session; }
 
-  updateTitle() { this.panel.setTitle(this.label); }
+  get tabTitle() { return this.label; }
+  updateTitle() { this.panel.setTitle(this.tabTitle); }
 
   setTitle(title) {
     if (title === this.title) return;

@@ -21,7 +21,7 @@ systemDark.addEventListener('change', () => { if (prefs.theme === 'auto') setPre
 const settingsDialog = $('#settings');
 let settingsPage = 'look';
 
-const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, keys: t`快捷键`, app: 'App' };
+const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, keys: t`快捷键`, app: 'App' };
 
 function openSettings(page = settingsPage) {
   settingsPage = page;
@@ -54,7 +54,8 @@ async function change(key, value) {
     return location.reload();
   }
   const done = setPrefs({ [key]: value });
-  if (ITEMS[key].type !== 'range') renderSettings();
+  if (!['range', 'color'].includes(ITEMS[key].type)) renderSettings();
+  if (key === 'sound' && value) ring(); // 先听听是什么声音
   await done;
   settingsDialog.querySelectorAll('.missing-font').forEach((node) => node.replaceWith(fontNote(node.dataset.for)));
 }
@@ -66,8 +67,8 @@ function control(key, { type, options, min, max, step, unit }) {
       const button = el('button', { onclick: () => change(key, option) });
       button.setAttribute('aria-pressed', value === option);
       button.dataset.set = `${key}=${option}`;
-      if (key === 'theme') button.append(themeSwatch(option));
-      if (key === 'accent' && option !== 'theme') {
+      if (['theme', 'autoLight', 'autoDark'].includes(key)) button.append(themeSwatch(option));
+      if (key === 'accent' && option.startsWith('#')) {
         const dot = el('i', { className: 'swatch' });
         dot.style.background = option;
         button.append(dot);
@@ -83,8 +84,8 @@ function control(key, { type, options, min, max, step, unit }) {
     input.dataset.set = key;
     return input;
   }
-  if (type === 'text') {
-    const input = el('input', { type: 'text', value, spellcheck: false, onchange: () => change(key, input.value) });
+  if (type === 'text' || type === 'color') {
+    const input = el('input', { type, value, spellcheck: false, onchange: () => change(key, input.value) });
     input.dataset.set = key;
     return input;
   }
@@ -96,7 +97,7 @@ function control(key, { type, options, min, max, step, unit }) {
 }
 
 function themeSwatch(name) {
-  const { background, foreground, blue, green } = THEMES[name === 'auto' ? (systemDark.matches ? 'dark' : 'light') : name].colors;
+  const { background, foreground, blue, green } = THEMES[name === 'auto' ? (systemDark.matches ? prefs.autoDark : prefs.autoLight) : name].colors;
   const box = el('span', { className: 'theme-swatch' }, ...[blue, foreground, green].map((color, i) => {
     const bar = el('i');
     bar.style.cssText = `background:${color};width:${[40, 70, 55][i]}%`;
@@ -133,8 +134,39 @@ function itemsPage(items) {
     setPrefs(Object.fromEntries(Object.keys(items).filter((key) => key !== 'lang').map((key) => [key, DEFAULTS[key]])));
     renderSettings();
   } });
-  return [...(settingsPage === 'term' ? [] : [preview]), ...rows, reset];
+  return [...(['look', 'font'].includes(settingsPage) ? [preview] : []), ...rows, reset];
 }
+
+// ---------- 桌面 App 自己的设置，和公用的设置 ----------
+
+let appOptions = null; // 新版的桌面 App 才有
+desktop?.options?.().then((options) => { appOptions = options; });
+
+function appSwitch(key, label, hint) {
+  const input = el('input', { type: 'checkbox', className: 'switch', checked: appOptions[key], onchange: async () => { appOptions = await desktop.setOption(key, input.checked); renderSettings(); } });
+  input.dataset.app = key;
+  return el('div', { className: 'item' }, el('label', { textContent: label }), el('div', {}, input, ...(hint ? [el('p', { className: 'hint', textContent: hint })] : [])));
+}
+
+// 语言和快捷键不算：换了系统，键盘就不一样
+const SHARED = Object.keys(ITEMS).filter((key) => key !== 'lang');
+
+async function shareSettings() {
+  await api('PUT', '/api/prefs', Object.fromEntries(SHARED.map((key) => [key, prefs[key]])));
+  toast(t`存好了。在别的设备上打开这一页，点「用公用的设置」`, { ms: 5000 });
+}
+async function takeSettings() {
+  const saved = await api('GET', '/api/prefs');
+  if (!saved) return toast(t`还没有存过公用的设置`);
+  await setPrefs(Object.fromEntries(SHARED.filter((key) => saved[key] !== undefined && valid(key, saved[key])).map((key) => [key, saved[key]])));
+  renderSettings();
+  toast(t`换成公用的设置了`);
+}
+const sharing = () => el('div', { className: 'item' }, el('label', { textContent: t`设备之间` }), el('div', {},
+  el('div', { className: 'choices' },
+    el('button', { textContent: t`把这台的设置存成公用的`, onclick: () => shareSettings().catch(toastError) }),
+    el('button', { textContent: t`用公用的设置`, onclick: () => takeSettings().catch(toastError) })),
+  el('p', { className: 'hint', textContent: t`每台设备各记各的设置。想让几台一样，就在一台上存，在别的上面用。语言和快捷键除外。` })));
 
 const DOWNLOAD = 'https://github.com/billzhao1030/WebTerm/releases/latest';
 
@@ -142,7 +174,12 @@ function appPage() {
   if (desktop) {
     return [
       el('p', { textContent: t`现在连着 ${location.host}` }),
-      el('button', { className: 'reset', textContent: t`换一台电脑…`, onclick: () => desktop.changeServer() }),
+      el('p', {}, el('button', { id: 'change-server', textContent: t`换一台电脑…`, onclick: () => desktop.changeServer() })),
+      ...(appOptions ? [
+        appSwitch('onTop', t`总在最前面`, t`别的窗口盖不住它`),
+        ...(appOptions.login === null ? [] : [appSwitch('login', t`开机自动打开`)]),
+      ] : []),
+      sharing(),
     ];
   }
   const safari = /^((?!chrome|android|crios|edg).)*safari/i.test(navigator.userAgent);
@@ -150,11 +187,12 @@ function appPage() {
     ? [t`点屏幕顶上菜单栏的「文件」`, t`选「添加到程序坞」，点「添加」`]
     : [t`点浏览器右上角的 ⋮ 菜单`, t`选「投放、保存和分享」`, t`选「将网页安装为应用」；没有这一项就选「创建快捷方式」，勾上「在窗口中打开」`];
   const standalone = matchMedia('(display-mode: standalone)').matches;
-  return standalone ? [el('p', { textContent: t`现在就是 App 窗口。` })] : [
+  return standalone ? [el('p', { textContent: t`现在就是 App 窗口。` }), sharing()] : [
     el('p', {}, t`Mac、Windows、Linux 都有安装包：`, el('a', { href: DOWNLOAD, target: '_blank', rel: 'noopener', textContent: t`去下载` })),
     el('p', { textContent: t`不想下载，也可以让浏览器把这个网页装成 App，有自己的图标和窗口：` }),
     el('ol', {}, ...steps.map((text) => el('li', { textContent: text }))),
     el('p', { className: 'hint', textContent: t`下载的那个 App 里，⌘T、⌘W 这类平时被浏览器占着的键也能用。` }),
+    sharing(),
   ];
 }
 

@@ -102,9 +102,9 @@ function placeSession(address, position, group) {
 
 async function createSession(position) {
   const near = position?.referenceGroup?.activePanel ?? dock.activePanel;
-  const cwd = prefs.start === 'here' ? near?.view.content.cwd : undefined;
+  const cwd = { here: near?.view.content.cwd, custom: prefs.startPath }[prefs.start];
   try {
-    openSession((await api('POST', '/api/sessions', { cwd })).name, position, { cwd });
+    openSession((await api('POST', '/api/sessions', { cwd })).name, position, { cwd: prefs.start === 'here' ? cwd : undefined });
   } catch (error) {
     toastError(error);
   }
@@ -303,8 +303,9 @@ function createRow(address) {
     const label = title || view?.title || (own ? ownLabel(address, where) : bareName(address));
     const busy = command && !SHELLS.has(command) ? command : view?.running;
     if (!name.renaming) name.textContent = label;
-    badge.textContent = [...label][0] ?? '';
-    info.textContent = gone ? t`已经不在了` : news ? newsBrief(news) : [busy ? t`${busy} 在跑` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
+    badge.textContent = ([...label][0] ?? '') + (own && !title ? twinNumber(address, where) : '');
+    const last = view?.cards?.at(-1)?.command ?? session.last;
+    info.textContent = gone ? t`已经不在了` : news ? newsBrief(news) : [busy ? t`${busy} 在跑` : prefs.sideInfo === 'command' && last ? `❯ ${last}` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
     row.title = [label, shortPath(where), created && age(created)].filter(Boolean).join('\n');
     row.classList.toggle('unread', Boolean(news));
     row.classList.toggle('busy', Boolean(busy));
@@ -395,6 +396,7 @@ function renderSide() {
     $('#settings-btn').title = `${t`设置`} ${chordLabel(keyFor('settings'))}`;
     $('#files-btn').title = `${t`看文件夹里有什么`} ${chordLabel(keyFor('files'))}`;
     $('#side-btn').title = `${prefs.rail ? t`展开侧栏` : t`收起侧栏`} ${chordLabel(keyFor('side'))}`;
+    for (const view of views()) if (view.panel && view.panel.title !== view.tabTitle) view.panel.setTitle(view.tabTitle); // 编号跟着别的终端变
     const active = dock.activePanel?.view.content;
     const unread = sessions.filter(newsOf).length;
     document.title = [unread && `(${unread})`, active ? `${active.label} — WebTerm` : 'WebTerm'].filter(Boolean).join(' ');
