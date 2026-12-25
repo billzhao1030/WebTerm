@@ -144,6 +144,8 @@ function linkify(node) {
 
 // ---------- 一张卡片 ----------
 
+const REBOOTED = -1; // 不是真的退出码：跑到一半电脑重启了
+
 class Card {
   constructor(command, started, cols, actions) {
     this.command = command;
@@ -164,7 +166,8 @@ class Card {
         el('time', { className: 'when', textContent: new Date(started * 1000).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit', hour12: false }) }),
         el('span', { className: 'actions' },
           button(t`复制输出`, t`把这条命令的输出复制走`, () => copyText(this.text)),
-          button(t`再来一次`, t`把这条命令放进输入框`, () => actions.reuse(this.command)))),
+          button(t`再来一次`, t`把这条命令放进输入框`, () => actions.reuse(this.command)),
+          el('button', { title: t`存进常用命令`, className: 'keep', onclick: () => addSnippet(this.command) }, icon('star')))),
       this.output);
     this.element.dataset.state = 'running';
   }
@@ -191,8 +194,8 @@ class Card {
     this.element.dataset.state = status === 0 ? 'ok' : 'failed';
     const took = duration(ended - this.started);
     // 130 是 Ctrl+C，算你自己停的，不标红
-    if (status === 130) this.element.dataset.state = 'stopped';
-    this.meta.textContent = [status === 130 ? t`已停止` : status ? t`失败，退出码 ${status}` : '', took].filter(Boolean).join(' · ');
+    if (status === 130 || status === REBOOTED) this.element.dataset.state = 'stopped';
+    this.meta.textContent = [status === REBOOTED ? t`电脑重启，中断了` : status === 130 ? t`已停止` : status ? t`失败，退出码 ${status}` : '', status !== REBOOTED && took].filter(Boolean).join(' · ');
     this.meta.title = new Date(ended * 1000).toLocaleString(document.documentElement.lang);
     this.term.write('', () => { this.render(); this.close(); });
   }
@@ -376,6 +379,11 @@ class CardView extends TermView {
       this.card = null;
       this.composer.showPlace(this.cwd, this.branch);
       if (this.live) this.panel.updateParameters({ session: this.name, cwd: this.cwd }); // 记进布局，重启后在原来的目录重开
+    } else if (kind === 'R') { // 重启后开回来的，前面是重启以前的，见 revive.py
+      this.card?.finish(REBOOTED, Number(args[0]));
+      this.card = null;
+      this.phase = null;
+      this.stage.append(el('p', { className: 'reboot', textContent: t`电脑重启过，上面是之前的` }));
     } else if (kind === 'I') {
       this.phase = 'typing';
       this.typed = '';

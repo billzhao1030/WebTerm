@@ -23,7 +23,7 @@ const bar = $('#bar');
 const barButton = (name, title, onclick) => el('button', { title, onclick }, icon(name));
 const barTitle = el('b');
 bar.append(barButton('menu', t`终端列表`, () => setDrawer(true)), barTitle,
-  barButton('find', t`搜索输出`, () => finder.open()), barButton('folder', t`文件`, () => setFiles(true)), barButton('plus', t`新建终端`, () => createSession()));
+  barButton('star', t`常用命令`, () => openSnippets(innerWidth, 50)), barButton('find', t`搜索输出`, () => finder.open()), barButton('folder', t`文件`, () => setFiles(true)), barButton('plus', t`新建终端`, () => createSession()));
 
 function renderBar(unread) {
   barTitle.textContent = activeView()?.label ?? 'WebTerm';

@@ -90,6 +90,7 @@ const KEYS = {
   side: { label: t`收起或展开侧栏`, key: 'Alt+KeyS' },
   find: { label: t`搜索输出`, key: 'Ctrl+Shift+KeyF' },
   files: { label: t`打开或关掉文件栏`, key: 'Alt+KeyE' },
+  snippets: { label: t`常用命令`, key: 'Alt+KeyK' },
   monitor: { label: t`打开系统监控`, key: '' },
   raw: { label: t`卡片和原样显示切换`, key: '' },
   clear: { label: t`清屏`, key: '' },
@@ -169,6 +170,9 @@ const SETTINGS = {
     notify: { label: t`提醒我`, type: 'toggle', value: true, hint: t`在侧栏标一个橙点，标题上写个数。你正看着的那个终端不提醒。` },
     notifyWhat: { label: t`什么时候`, type: 'choice', value: 'all', options: { all: t`都提醒`, waiting: t`只在 Claude Code、Codex 等我时`, done: t`只在命令跑完时` }, when: (p) => p.notify },
     long: { label: t`命令跑了多久才算`, type: 'choice', value: '10', options: { 10: t`10 秒`, 30: t`30 秒`, 60: t`1 分钟`, 300: t`5 分钟` }, when: (p) => p.notify && p.notifyWhat !== 'waiting' },
+    fullAlert: { label: t`快满时提醒`, type: 'toggle', value: true, hint: t`内存、显存、磁盘，用到下面这么多就说一声`, when: (p) => p.notify },
+    fullAt: { label: t`多少算快满`, type: 'choice', value: '95', options: { 90: '90%', 95: '95%', 98: '98%' }, when: (p) => p.notify && p.fullAlert },
+    gpuAlert: { label: t`显卡停下来时提醒`, type: 'toggle', value: true, hint: t`忙了 10 分钟以上，又停了 3 分钟左右。训练跑完、出错、卡住都会这样。`, when: (p) => p.notify },
     sound: { label: t`响一声`, type: 'toggle', value: false, hint: t`http 网址弹不了桌面通知，但是能响。`, when: (p) => p.notify },
   } },
 };

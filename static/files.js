@@ -1,6 +1,6 @@
 'use strict';
 
-// 右边的「文件」栏：一棵跟着当前终端走的目录树，点文件看内容，能新建文件夹，能删除。
+// 右边的「文件」栏：一棵跟着当前终端走的目录树，点文件看内容，能改，能新建文件夹，能删除。
 
 const files = $('#files');
 const peek = $('#peek');
@@ -333,7 +333,7 @@ async function trash(path) {
   if (prefs.askDelete && await ask(t`删除「${name}」？`, t`会移到系统的回收站。`, [['end', t`删除`, 'danger'], ['cancel', t`取消`]]) !== 'end') return;
   try {
     const { kept } = await api('POST', '/api/trash', { path });
-    if (peeking && inside(peeking, path)) closeFile();
+    if (peeking && inside(peeking, path)) hideFile();
     const undo = () => api('POST', '/api/restore', { kept }).catch(toastError).finally(loadFiles);
     toast(t`「${name}」移到了回收站`, { button: t`撤销`, onClick: undo, ms: 8000 });
   } catch (error) {
@@ -345,6 +345,7 @@ async function trash(path) {
 // ---------- 看文件 ----------
 
 async function openFile(path) {
+  if (!await leaveDraft()) return;
   peeking = path;
   renderFiles();
   let file;
@@ -353,44 +354,142 @@ async function openFile(path) {
   } catch (error) {
     file = { kind: 'error', text: error.message };
   }
-  if (peeking !== path) return; // 等的时候又点了别的
+  if (peeking === path && !draft) showFile(path, file); // 等的时候可能又点了别的
+}
+
+const aboutFile = (file) => file.kind === 'error' ? '' : [readable(file.size), file.mtime && new Date(file.mtime * 1000).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
+const numberLines = (text) => text.replace(/\n$/, '').split('\n').map((_, i) => i + 1).join('\n');
+
+function showFile(path, file) {
   const name = path.split('/').at(-1);
-  const about = file.kind === 'error' ? '' : [readable(file.size), file.mtime && new Date(file.mtime * 1000).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(' · ');
   const body = el('div', { className: 'body', tabIndex: -1 });
   if (file.kind === 'text') {
-    const lines = file.text.replace(/\n$/, '').split('\n');
-    body.append(el('pre', { className: 'numbers', textContent: lines.map((_, i) => i + 1).join('\n') }), el('pre', { className: 'text', textContent: file.text || t`（空文件）` }));
+    body.append(el('pre', { className: 'numbers', textContent: numberLines(file.text) }), el('pre', { className: 'text', textContent: file.text || t`（空文件）` }));
     body.querySelector('.numbers').setAttribute('aria-hidden', true);
   } else if (file.kind === 'image') {
     body.classList.add('picture');
     body.append(el('img', { src: `data:${file.mime};base64,${file.data}`, alt: name }));
   } else body.append(el('p', { className: 'hint', textContent: file.kind === 'error' ? file.text : t`这个文件不是文字或图片，这里看不了。` }));
   peek.replaceChildren(
-    el('header', {}, el('b', { textContent: name, title: path }), el('span', { className: 'about', textContent: about }),
+    el('header', {}, el('b', { textContent: name, title: path }), el('span', { className: 'about', textContent: aboutFile(file) }),
+      ...(file.version ? [el('button', { className: 'edit', textContent: t`编辑`, onclick: () => editFile(path, file) })] : []),
       el('button', { textContent: t`填入`, title: t`把路径填进终端的输入框`, onclick: () => insert(path) }),
       el('button', { textContent: t`复制路径`, onclick: () => copyText(path) }),
       ...(file.kind === 'error' ? [] : [el('button', { textContent: t`下载`, onclick: () => download(path) })]),
-      el('button', { className: 'plain', title: t`关闭 Esc`, onclick: closeFile }, icon('close'))),
+      el('button', { className: 'plain', title: t`关闭 Esc`, onclick: () => closeFile() }, icon('close'))),
     body, ...(file.cut ? [el('p', { className: 'hint', textContent: t`文件太大，只显示了前 512 KB。` })] : []));
   peek.hidden = false;
 }
 
-function closeFile() {
-  peeking = null;
+function hideFile() {
+  draft = peeking = null;
   peek.hidden = true;
   peek.replaceChildren();
   renderFiles();
+}
+const closeFile = async () => { if (await leaveDraft()) hideFile(); };
+
+// ---------- 改文件 ----------
+
+let draft = null; // 正在改的：{ path, name, file, input, saving }
+const dirty = () => Boolean(draft) && draft.input.value !== draft.file.text;
+window.addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });
+
+function editFile(path, file) {
+  file.text = file.text.replace(/\r\n/g, '\n'); // 存的时候服务器会换回去
+  const scroll = peek.querySelector('.body').scrollTop;
+  const numbers = el('pre', { className: 'numbers' });
+  const mirror = el('pre', { className: 'text' }); // 看不见，只用来把输入框撑到和内容一样大
+  const input = el('textarea', { value: file.text, spellcheck: false, autocapitalize: 'off', wrap: 'off' });
+  input.setAttribute('aria-label', path);
+  const name = el('b', { title: path });
+  const about = el('span', { className: 'about' });
+  const save = el('button', { className: 'save', textContent: t`存`, title: isMac ? '⌘S' : 'Ctrl+S', onclick: () => saveDraft() });
+  draft = { path, name: path.split('/').at(-1), file, input };
+  const refresh = draft.refresh = () => {
+    mirror.textContent = `${input.value}\n`;
+    const lines = numberLines(`${input.value} `);
+    if (numbers.textContent !== lines) numbers.textContent = lines;
+    name.textContent = `${dirty() ? '● ' : ''}${path.split('/').at(-1)}`;
+    about.textContent = aboutFile(file);
+    save.disabled = !dirty();
+  };
+  const step = file.text.match(/^(\t| {2,8})(?=\S)/m)?.[1] ?? (/^makefile$/i.test(draft.name) ? '\t' : '    ');
+  input.oninput = refresh;
+  input.onkeydown = (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+    let typed;
+    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyS') saveDraft();
+    else if (plain && event.key === 'Tab') typed = step;
+    else if (plain && event.key === 'Enter') typed = `\n${input.value.slice(0, input.selectionStart).match(/[^\S\n]*(?=[^\n]*$)/)?.[0] ?? ''}`; // 和上一行对齐
+    else return;
+    event.preventDefault();
+    if (typed) document.execCommand('insertText', false, typed); // 这样 Ctrl+Z 还能退回去
+  };
+  const body = el('div', { className: 'body' }, numbers, el('div', { className: 'editor' }, mirror, input));
+  peek.replaceChildren(el('header', {}, name, about, save,
+    el('button', { className: 'done', textContent: t`完成`, onclick: async () => { if (await leaveDraft()) openFile(path); } }),
+    el('button', { className: 'plain', title: t`关闭 Esc`, onclick: () => closeFile() }, icon('close'))), body);
+  refresh();
+  input.setSelectionRange(0, 0);
+  input.focus({ preventScroll: true });
+  body.scrollTop = scroll;
+}
+
+async function saveDraft() {
+  if (!draft || draft.saving) return false;
+  const { path, file, input, name, refresh } = draft;
+  const text = input.value;
+  draft.saving = true;
+  try {
+    Object.assign(file, await api('POST', '/api/save', { path, text, version: file.version }), { text });
+    refresh();
+    toast(t`存好了`);
+    loadFiles();
+    return true;
+  } catch (error) {
+    if (error.status !== 412) { toastError(error); return false; }
+  } finally {
+    if (draft) draft.saving = false;
+  }
+  const answer = await ask(t`「${name}」在别处改过了`, t`你打开它以后，别的程序又改了它。`, [['mine', t`用我的盖掉`, 'danger'], ['theirs', t`看新的，不要我的`], ['cancel', t`取消`]]);
+  if (answer === 'cancel') return false;
+  if (answer === 'theirs') {
+    draft = null;
+    openFile(path);
+    return false;
+  }
+  try {
+    const { version } = await api('POST', '/api/file', { path });
+    file.version = version ?? '';
+  } catch (error) {
+    toastError(error);
+    return false;
+  }
+  return saveDraft();
+}
+
+// 要离开正在改的文件了。返回 false 就是先别走
+async function leaveDraft() {
+  if (dirty()) {
+    const answer = await ask(t`「${draft.name}」还没存`, t`不存的话，刚才改的就没了。`, [['save', t`存`], ['drop', t`不要了`, 'danger'], ['cancel', t`取消`]]);
+    if (answer === 'cancel' || (answer === 'save' && !await saveDraft())) return false;
+  }
+  draft = null;
+  return true;
 }
 
 // ---------- 开关和接线 ----------
 
 function setFiles(open) {
+  if (!open && dirty()) return leaveDraft().then((leave) => { if (leave) setFiles(false); });
   prefs.files = open;
   savePrefs();
   files.hidden = !open;
   $('#files-btn').setAttribute('aria-pressed', open);
   if (open) followFiles();
-  else closeFile();
+  else hideFile();
 }
 
 function moveTo(step) {

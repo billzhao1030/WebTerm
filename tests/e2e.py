@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -1212,6 +1212,149 @@ class Run:
         time.sleep(1)
         assert self.p.js("document.querySelector('.monitor').scrollWidth<=innerWidth&&document.querySelector('#keys').hidden")
         self.shot("monitor-phone")
+
+    def t35_edit_file(self):
+        f = self.home / "repo/run.py"
+        f.write_text("def go():\n    return 1\n")
+        body = "document.querySelector('#peek .editor textarea')"
+        self.p.js(f"setFiles(true);activeView().run('cd {self.home}/repo');true")
+        self.click_node(f)
+        self.p.click("#peek .edit")
+        self.p.wait(f"document.activeElement==={body}", "光标进了编辑器")
+        # 回车和上一行对齐，Tab 补缩进，Ctrl+Z 能退
+        self.p.js(f"{body}.setSelectionRange(22,22);true")
+        self.p.key("Enter")
+        self.p.text("x = '中文'")
+        assert self.p.js(f"{body}.value") == "def go():\n    return 1\n    x = '中文'\n", self.p.js(f"{body}.value")
+        assert self.p.js("document.querySelector('#peek header b').textContent") == "● run.py"
+        self.shot("edit-file")
+        self.p.key("s", 2)
+        self.p.wait("document.querySelector('#peek header b').textContent==='run.py'", "存好了")
+        assert f.read_text() == "def go():\n    return 1\n    x = '中文'\n"
+        # 输入框和内容一样大，行号对得上
+        assert self.p.js(f"(t=>t.scrollHeight<=t.clientHeight+1&&t.scrollWidth<=t.clientWidth+1)({body})")
+        # 没存就走：先问
+        self.p.text("# 还没存\n")
+        self.p.key("Escape")
+        self.p.click("dialog.ask button[value=cancel]")
+        assert self.p.js(f"!!{body}")
+        self.p.js("setFiles(false);true")
+        self.p.click("dialog.ask button[value=cancel]")
+        assert self.p.js("!files.hidden&&dirty()")
+        # 别处也改了：不悄悄盖掉
+        f.write_text("别人改的\n")
+        self.p.js("saveDraft();true")
+        self.p.wait("document.querySelector('dialog.ask h2')?.textContent.includes('在别处改过了')", "问怎么办")
+        assert f.read_text() == "别人改的\n"
+        self.p.click("dialog.ask button[value=mine]")
+        self.p.wait("!dirty()", "盖掉了")
+        assert "还没存" in f.read_text()
+        self.p.click("#peek .done")
+        self.p.wait("document.querySelector('#peek pre.text')?.textContent.includes('还没存')", "回到只看")
+        # 改不了的没有按钮
+        (self.home / "repo/ro.txt").write_text("x")
+        (self.home / "repo/ro.txt").chmod(0o444)
+        self.p.js("loadFiles();true")
+        self.click_node(self.home / "repo/ro.txt")
+        self.p.wait("document.querySelector('#peek header b')?.textContent==='ro.txt'", "打开只读的")
+        assert not self.p.js("!!document.querySelector('#peek .edit')")
+        self.p.js("setFiles(false);true")
+        assert self.p.js("files.hidden&&peek.hidden")
+        time.sleep(0.4)  # 等分屏挪到位
+
+    def t36_snippets(self):
+        name = self.p.js("dock.activePanel.view.content.name")
+        self.ready(name)
+        items = "[...document.querySelectorAll('#row-menu button')].map(b=>b.firstChild.textContent).join('|')"
+        self.p.click(".group-actions .star")
+        self.p.wait(f"!document.querySelector('#row-menu').hidden&&{items}==='还没有常用命令，加一条…'", "空的菜单")
+        self.p.js("closeRowMenu();activeView().run('echo 常用');true")
+        self.p.wait(f"{last(name)}?.dataset.state==='ok'&&{last(name)}.querySelector('.command').textContent==='echo 常用'", "跑一条")
+        self.p.js(f"{last(name)}.querySelector('.keep').click();true")
+        self.p.wait("document.querySelector('#toast').textContent.includes('存进常用命令了')", "从卡片存")
+        self.p.js("addSnippet('echo 常用');true")
+        self.p.wait("document.querySelector('#toast').textContent.includes('已经有它了')", "不存两份")
+        self.p.js("openSettings('snippets');true")
+        self.p.wait("document.querySelectorAll('.snippet-row').length===1", "设置里有")
+        self.p.click("#add-snippet")
+        self.p.js("(n=>{n.value='for i in 1 2; do\\n  echo $i\\ndone';n.dispatchEvent(new Event('change'))})(document.activeElement);true")
+        self.p.js("(n=>{n.value='循环';n.dispatchEvent(new Event('change'))})([...document.querySelectorAll('.snippet-row input')].at(-1));true")
+        self.p.js("document.activeElement.blur();true")
+        file = self.tmp / "state/snippets.json"
+        self.p.wait("snippets.length===2&&snippets[1].command.includes('done')", "填好了")
+        time.sleep(0.4)
+        assert json.loads(file.read_text())["items"][1] == {"name": "循环", "command": "for i in 1 2; do\n  echo $i\ndone"}, file.read_text()
+        self.shot("snippets-settings")
+        self.p.click(".snippet-row:last-of-type button[title=往上挪]")
+        self.p.wait("document.querySelector('.snippet-row input').value==='循环'", "挪上去")
+        self.p.js("settingsDialog.close();true")
+        time.sleep(0.4)
+        # 选一条：只填进去，不运行
+        count = self.p.js(f"{view(name)}.cards.length")
+        self.p.key("k", 1)
+        self.p.wait(f"{items}==='循环|echo 常用|管理常用命令…'", "菜单")
+        self.shot("snippets-menu")
+        self.p.key("Enter")
+        self.p.wait(f"{view(name)}.composer.input.value.startsWith('for i in')", "填进输入框")
+        time.sleep(0.3)
+        assert self.p.js(f"{view(name)}.cards.length") == count, "自己跑起来了"
+        self.p.key("Enter")
+        self.p.wait(f"{last(name)}.innerText.includes('1\\n2')", "多行的也能跑")
+
+    def t37_load_alert(self):
+        self.p.js("""window.load={cpu:5,mem:50,gpu:90,vram:96,disk:80,stopped:null};window.asked=[];window.realFetch??=fetch;
+            window.fetch=(url,...rest)=>String(url).startsWith('/api/load')?(asked.push(url),Promise.resolve(new Response(JSON.stringify(load)))):realFetch(url,...rest);
+            window.said=[];const real=toast;toast=(m,...r)=>{said.push(m);real(m,...r)};showGauge();true""")
+        self.p.wait("said.join()==='显存快满了：已经用到 96%'", "提醒显存")
+        self.p.js("showGauge().then(()=>showGauge()).then(()=>{load.vram=92;return showGauge()}).then(()=>{load.vram=97;return showGauge()});true")
+        time.sleep(0.4)
+        assert self.p.js("said.length") == 1, "来回晃不重复说"
+        self.p.js("load.vram=40;showGauge().then(()=>{load.vram=99;return showGauge()});true")
+        self.p.wait("said.length===2", "降下来再满，再说一次")
+        self.p.js("load.stopped={at:Date.now()/1000-200,seconds:7200,held:true};showGauge();true")
+        self.p.wait("said.length===3&&/^显卡停下来了：忙了 .*还占着显存/.test(said[2])", "显卡停了")
+        self.p.js("showGauge();setPrefs({notify:false});load.mem=99;showGauge();true")
+        time.sleep(0.4)
+        assert self.p.js("said.length") == 3
+        # 没在看：每四次才问一次，而且不为它多采
+        self.p.js("prefs.notify=true;asked=[];turn=0;Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});for(let i=0;i<8;i++)showGauge();true")
+        time.sleep(0.3)
+        assert self.p.js("asked.join()") == "/api/load?idle,/api/load?idle"
+        self.p.js("asked=[];prefs.fullAlert=prefs.gpuAlert=false;for(let i=0;i<8;i++)showGauge();true")
+        assert self.p.js("asked.length") == 0
+        self.p.js("delete document.hidden;window.fetch=realFetch;true")
+
+    def t38_reboot(self):
+        """两份 tmux 都没了，换了一次开机：终端自己回来，以前的输出还在。"""
+        name = self.new()
+        self.p.js(f"{view(name)}.run('echo 重启之前');true")
+        self.p.wait(f"{last(name)}?.dataset.state==='ok'", "跑一条")
+        self.p.js(f"{view(name)}.run('sleep 5000');true")
+        tmux("new-session", "-d", "-s", "mine", sock=OUT)
+        tmux("send-keys", "-t", "mine", "sleep 6000", "Enter", sock=OUT)
+        memory = self.tmp / "state/terminals.json"
+        end = time.time() + 30
+        while not (memory.exists() and "sleep 5000" in memory.read_text() and "sleep 6000" in memory.read_text()):
+            assert time.time() < end, "没记下来"
+            time.sleep(0.3)
+        self.stop_server()
+        for sock in (SOCK, OUT):
+            tmux("kill-server", sock=sock)
+        memory.write_text(json.dumps({**json.loads(memory.read_text()), "boot": "上一次"}))
+        self.start_server()
+        self.open()
+        self.p.wait(f"{view(name)}?.state==='open'&&{view(name)}.live&&{view(name)}.mode==='idle'", "自己接上了", 15)
+        text = self.p.js(f"{view(name)}.stage.innerText")
+        assert "重启之前" in text and "电脑重启，中断了" in text and "电脑重启过，上面是之前的" in text, text
+        self.p.wait(f"{side(name)}.querySelector('.info').textContent==='重启前在跑 sleep'", "侧栏上说一声")
+        self.p.wait(f"{side('tmux:mine')}?.querySelector('.info').textContent.startsWith('重启前在跑 sleep')", "tmux 里的也说")
+        self.shot("reboot")
+        self.p.js(f"{view(name)}.run('echo 又能用了');true")
+        self.p.wait(f"{last(name)}?.dataset.state==='ok'&&{last(name)}.innerText.includes('又能用了')", "接着用")
+        end = time.time() + 20
+        while not tmux("capture-pane", "-p", "-t", "mine", sock=OUT).strip().endswith("sleep 6000"):
+            assert time.time() < end, "命令没有打上去"
+            time.sleep(0.3)
 
     def t32_more_settings(self):
         name = self.p.js("dock.activePanel.view.content.name")

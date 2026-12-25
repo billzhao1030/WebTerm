@@ -68,7 +68,7 @@ There is no package for phones and tablets. Open the page in a browser and add i
 - **While a command runs**, your keys go straight to it (passwords, y/n, Ctrl+C) and its output streams into the card.
 - **Full-screen programs** (Claude Code, nano, less, htop, ssh) switch to a classic terminal view and return to cards when they exit. If the guess is wrong, switch by hand with Raw view at the bottom right.
 - **Sidebar**: lists every terminal. A green dot means a program is running, and a faded entry is running in the background without a tab; click it to open it. tmux sessions you started yourself appear at the bottom. You can attach to them, and closing the tab does not end them. Drag entries up or down to reorder them; every device shows the same order, and Alt+1–9 follows it. The sidebar can shrink to a narrow strip, and you can drag its edge to resize it.
-- **Files**: open the directory tree with Files at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images, read-only). Right-click a file and choose Download to save it to your computer; a folder is packed into a `.tar.gz` on the way, and the download fails rather than leaving out files that cannot be read. Names that start with a dot are listed last; the eye at the top right hides them. Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for two buttons: Enter runs `cd` in the terminal, and Insert puts the path in the input box, or hands it to the running program, such as Claude Code.
+- **Files**: open the directory tree with Files at the bottom left or Alt+E (⌘E in the Mac app). It shows the folder of the current terminal and follows it when you switch terminals or `cd`; new files appear by themselves. Click a folder to expand it, or a file to see its content (text and images). **Edit** changes text files up to 512 KB: Ctrl+S saves, the encoding and permissions stay as they were, and you are asked first if another program changed the file in the meantime. Right-click a file and choose Download to save it to your computer; a folder is packed into a `.tar.gz` on the way, and the download fails rather than leaving out files that cannot be read. Names that start with a dot are listed last; the eye at the top right hides them. Every folder shows how many items it holds, and the double-arrow button expands the whole tree by one more level. Click the path at the top to go outwards. Hover a row for two buttons: Enter runs `cd` in the terminal, and Insert puts the path in the input box, or hands it to the running program, such as Claude Code.
 - **New folder and delete**: right-click a file or folder in the Files panel, or click its ⋯. The button at the top of the panel makes a folder where the terminal is. Deleting, also with the Delete key, moves things to the system trash (`~/.local/share/Trash`), and you can click Undo for a few seconds. The trash is never emptied for you, so files there still take up space.
 - **Rename**: double-click a name in the sidebar or on a tab, or press F2. This renames the tmux session itself without disturbing what runs in it, and the page also follows a `tmux rename-session` from the command line. tmux cannot use `.`, `:`, `$` or a backslash, so they become underscores, and names must be unique. Terminals you have not named show their directory, with a number when several are in folders of the same name, and the second line in the sidebar shows the last command; clear a name to go back to that.
 - **tmux sessions**: right-click a name in the sidebar, or click ⋯, to attach, detach, rename or delete a session, or to copy its attach command for use in another terminal. Deleting asks first.
@@ -78,6 +78,8 @@ There is no package for phones and tablets. Open the page in a browser and add i
 - **Upload**: drop files on a terminal to put them in its current directory, with the path filled in for you, or drop them on a folder in the Files panel. The upload button in that panel does the same without dragging. Existing files are never overwritten: a second `a.txt` becomes `a (1).txt`. Pack folders into one file first.
 - **Notices**: when a command that took over 10 seconds ends, or Claude Code or Codex stops and waits for you, its name in the sidebar gets an orange dot and the page title shows a count. If you are not looking at the page you also get a desktop notification, once you allow it in Settings → Notices. Browsers only permit that on https or localhost addresses. Pressing a key in that terminal clears the notice on every device.
 - **System monitor**: the small numbers at the bottom of the sidebar are CPU, memory, GPU and VRAM use (NVIDIA cards only). Click them to open a panel with ten minutes of history, every core, network, disks, and the processes that use the most CPU, memory or VRAM. It is a panel like any other, so you can put it next to a terminal. It reads the machine every second only while the panel is in view. Otherwise the sidebar numbers update every 15 seconds, and with no page open the server takes one reading a minute.
+- **Saved commands**: click the star at the top right of a terminal, or press Alt+K, and pick one to fill it in; it runs only when you press Enter. The star on a card saves that command. Name, edit and reorder them in Settings → Saved commands. All devices share the list.
+- **After a restart of the computer** your terminals come back with their names, folders and earlier output, and so do the sessions, windows and panes of your own tmux. Programs are not started again: the command that was running is typed at the prompt for you, and Claude Code gets `--continue`. This needs start at boot (see Install). If you close everything yourself, nothing comes back.
 - The layout is stored on the server, so another device shows the same thing. Only the page you are using saves it.
 
 ## Settings
@@ -88,7 +90,7 @@ Click Settings at the bottom left. Changes apply at once, and each device keeps 
 - **Fonts**: separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
 - **Terminal**: where new terminals start, when output folds, how long you can undo a close, times on cards, copy on select, and the cursor.
 - **Files**: hidden files, sort order, folders first, and whether to ask before deleting.
-- **Notices**: which events count, how long a command must run, and an optional sound, which also works on http addresses.
+- **Notices**: which events count, how long a command must run, warnings when memory, VRAM or a disk is nearly full or when the GPU stops after a long run, and an optional sound, which also works on http addresses.
 - **Shortcuts**: click one and press the new keys. If they were already in use, the other action loses them.
 - **App**: download the desktop app or, inside the app, switch to another computer, keep the window on top, and open it at login (Mac and Windows). You can also share the settings of one device and use them on another.
 
@@ -116,7 +118,7 @@ Ctrl+W, Ctrl+T and Ctrl+N belong to the browser and a page cannot take them over
 |---|---|---|
 | Browser closed, laptop asleep, network lost, WebTerm service restarted | Still running | Reconnects by itself, or comes back when you open it again, cards included |
 | × on a tab, or `exit` | Ended | The tab closes |
-| The server machine rebooted | **Gone** | The layout stays, and Reopen starts a new terminal in the same directory |
+| The server machine rebooted | Opened again with the same name, folder and earlier output. Programs that were running have stopped | Same layout |
 
 Anything you type while disconnected is dropped, not queued, so nothing runs unexpectedly after a reconnect.
 
@@ -159,7 +161,7 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 
 ```bash
 python3 tests/test_server.py    # server, about 20 seconds
-python3 tests/e2e.py            # the page in headless Chrome, twelve groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/e2e.py            # the page in headless Chrome, fourteen groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 

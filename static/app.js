@@ -25,6 +25,7 @@ function createGroupActions(group) {
     el('button', { title, onclick: () => createSession({ referenceGroup: group, direction }) }, icon(name));
   return {
     element: el('div', { className: 'group-actions' },
+      el('button', { title: t`常用命令`, className: 'star', onclick: ({ currentTarget }) => { group.activePanel?.api.setActive(); const { left, bottom } = currentTarget.getBoundingClientRect(); openSnippets(left, bottom + 4); } }, icon('star')),
       el('button', { title: t`搜索输出`, onclick: () => finder.open(group.activePanel?.view.content) }, icon('find')),
       split('right', 'right', t`在右边新建一个终端`), split('below', 'below', t`在下面新建一个终端`)),
     init() {},
@@ -307,7 +308,7 @@ function createRow(address) {
     if (!name.renaming) name.textContent = label;
     badge.textContent = ([...label][0] ?? '') + (own && !title ? twinNumber(address, where) : '');
     const last = view?.cards?.at(-1)?.command ?? session.last;
-    info.textContent = gone ? t`已经不在了` : news ? newsBrief(news) : [busy ? t`${busy} 在跑` : prefs.sideInfo === 'command' && last ? `❯ ${last}` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
+    info.textContent = gone ? t`已经不在了` : news ? newsBrief(news) : [busy ? t`${busy} 在跑` : session.was?.length ? t`重启前在跑 ${session.was.join('、')}` : prefs.sideInfo === 'command' && last ? `❯ ${last}` : shortPath(where), !panel && t`后台`, windows > 1 && t`${windows} 个窗口`].filter(Boolean).join(' · ');
     row.title = [label, shortPath(where), created && age(created)].filter(Boolean).join('\n');
     row.classList.toggle('unread', Boolean(news));
     row.classList.toggle('busy', Boolean(busy));
@@ -471,11 +472,12 @@ function showRowMenu(address, x, y) {
   ]);
 }
 
-// 每一项：[代号, 文字, 点了做什么, 样子]
+// 每一项：[代号, 文字, 点了做什么, 样子, 小字]
 function showMenu(x, y, items) {
   const menu = $('#row-menu');
-  menu.replaceChildren(...items.filter(Boolean).map(([act, label, run, className = '']) => {
-    const button = el('button', { textContent: label, className, onclick: () => { closeRowMenu(); run(); } });
+  menu.replaceChildren(...items.filter(Boolean).map(([act, label, run, className = '', note = '']) => {
+    const button = el('button', { textContent: label, className, title: note, onclick: () => { closeRowMenu(); run(); } });
+    if (note) button.append(el('small', { textContent: note }));
     button.dataset.menu = act;
     return button;
   }));
@@ -603,6 +605,10 @@ const ACTIONS = {
   tabs: () => arrange(ARRANGE.tabs),
   side: () => setRail(!prefs.rail),
   find: () => finder.open(),
+  snippets: () => {
+    const { left, bottom } = (dock.activeGroup?.element.querySelector('.star') ?? $('#dock')).getBoundingClientRect();
+    openSnippets(left, bottom + 4);
+  },
   monitor: () => openMonitor(),
   files: () => { setFiles(!prefs.files); if (prefs.files) tree.querySelector('.here, [role=treeitem]')?.focus(); else focusActive(); },
   raw: () => dock.activePanel?.view.content.toggleRaw?.(),

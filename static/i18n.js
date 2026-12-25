@@ -114,6 +114,25 @@ const EN = {
   '下载': 'Download', '打包下载': 'Download as .tar.gz', '下载不了：没有权限，或者已经不在了': 'Cannot download: no permission, or it is no longer there', '正在打包「{}」，边打包边下载': 'Packing “{}” while it downloads',
   '删除「{}」？': 'Delete “{}”?', '会移到系统的回收站。': 'It goes to the system trash.',
 
+  // 常用命令
+  '常用命令': 'Saved commands', '存进常用命令': 'Save this command', '存进常用命令了': 'Saved', '常用命令里已经有它了': 'Already saved', '起个名字': 'Name it', '先点一个终端': 'Click a terminal first',
+  '把输入框里的存下来': 'Save what is in the input box', '管理常用命令…': 'Manage saved commands…', '还没有常用命令，加一条…': 'No saved commands yet. Add one…',
+  '名字，可以不填': 'Name (optional)', '往上挪': 'Move up', '加一条': 'Add',
+  '点终端右上角的星星，或者按 {}，选一条就填进去，回车才运行。卡片上的星星能把那条命令存进来。所有设备共用。': 'Click the star at the top right of a terminal, or press {}, and pick one to fill it in. It runs only when you press Enter. The star on a card saves its command. All devices share this list.',
+
+  // 改文件
+  '编辑': 'Edit', '存': 'Save', '存好了': 'Saved', '完成': 'Done', '「{}」还没存': '“{}” is not saved', '不存的话，刚才改的就没了。': 'Your changes will be lost if you do not save them.', '不要了': 'Discard',
+  '「{}」在别处改过了': '“{}” was changed elsewhere', '你打开它以后，别的程序又改了它。': 'Another program changed it after you opened it.', '用我的盖掉': 'Overwrite with mine', '看新的，不要我的': 'Discard mine and reload',
+
+  // 快满了、显卡停了
+  '快满时提醒': 'Warn when nearly full', '内存、显存、磁盘，用到下面这么多就说一声': 'Memory, VRAM and disk, once they reach the level below', '多少算快满': 'Nearly full at',
+  '显卡停下来时提醒': 'Tell me when the GPU stops', '忙了 10 分钟以上，又停了 3 分钟左右。训练跑完、出错、卡住都会这样。': 'After over 10 busy minutes and about 3 idle ones. Training that finishes, fails or hangs all look like this.',
+  '{}快满了': '{} is nearly full', '已经用到 {}%': '{}% used', '显卡停下来了': 'The GPU stopped',
+  '忙了 {}，现在不动了，程序还占着显存。可能卡住了，也可能在等别的': 'It was busy for {} and is now idle. The program still holds VRAM, so it may be stuck or waiting', '忙了 {}，现在程序已经退出': 'It was busy for {}. The program has exited',
+
+  // 重启以后
+  '电脑重启，中断了': 'Interrupted by a restart', '电脑重启过，上面是之前的': 'The computer restarted. Everything above is from before.', '重启前在跑 {}': 'Was running {}',
+
   // 系统监控
   '系统监控': 'System monitor', '打开系统监控': 'Open system monitor', '侧栏底下显示负载': 'Load at the bottom of the sidebar', 'CPU、内存和显卡用了多少。点它就打开系统监控。': 'CPU, memory and GPU use. Click it to open the system monitor.',
   '{} 天 {} 小时': '{} d {} h', '{} 小时 {} 分钟': '{} h {} min', '开机 {}': 'Up {}', '{} 线程': '{} threads', '10 分钟前': '10 minutes ago', '现在': 'Now',

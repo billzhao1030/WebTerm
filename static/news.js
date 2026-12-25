@@ -53,17 +53,47 @@ function ring() {
 }
 
 function tell(session, news) {
-  if (prefs.sound) ring();
   const label = panelOf(session.name)?.view.content.label ?? (session.title || (session.own ? ownLabel(session.name, session.cwd) : bareName(session.name)));
-  const go = () => { window.focus(); openSession(session.name, undefined, session); };
+  announce(label, newsText(news), keyOf(session), () => openSession(session.name, undefined, session));
+}
+
+function announce(label, text, tag, open) {
+  if (prefs.sound) ring();
+  const go = () => { window.focus(); open(); };
   if (document.hasFocus()) {
-    toast(t`${label}：${newsText(news)}`, { button: t`去看看`, onClick: go, ms: 8000 });
+    toast(t`${label}：${text}`, { button: t`去看看`, onClick: go, ms: 8000 });
   } else if (desktop?.notify) {
-    desktop.notify(label, newsText(news)).then((clicked) => { if (clicked) go(); });
+    desktop.notify(label, text).then((clicked) => { if (clicked) go(); });
   } else if (canNotify && Notification.permission === 'granted') {
-    const note = new Notification(label, { body: newsText(news), icon: '/static/icon-512.png', tag: keyOf(session) });
+    const note = new Notification(label, { body: text, icon: '/static/icon-512.png', tag });
     note.onclick = () => { note.close(); go(); };
   }
+}
+
+// ---------- 快满了、显卡停了 ----------
+
+const FULL = { mem: t`内存`, vram: t`显存`, disk: t`磁盘` };
+let warned = {}; // 已经说过的：{ mem: true, …, stopped: 什么时候停的 }。降下来以后再满，才会再说
+try { warned = JSON.parse(localStorage.getItem('warned')) ?? {}; } catch { /* 当作都没说过 */ }
+
+function checkLoad(load) {
+  if (!prefs.notify) return;
+  const before = JSON.stringify(warned);
+  for (const [key, name] of Object.entries(FULL)) {
+    if (!prefs.fullAlert || !(load[key] >= Number(prefs.fullAt) - 5)) delete warned[key];
+    else if (load[key] >= Number(prefs.fullAt) && !warned[key]) {
+      warned[key] = true;
+      announce(t`${name}快满了`, t`已经用到 ${Math.round(load[key])}%`, key, openMonitor);
+    }
+  }
+  const { stopped } = load;
+  if (stopped && prefs.gpuAlert && !(warned.stopped >= stopped.at)) {
+    warned.stopped = stopped.at;
+    const [busy, ago] = [duration(stopped.seconds), Date.now() / 1000 - stopped.at];
+    if (ago < 1800) announce(t`显卡停下来了`, stopped.held ? t`忙了 ${busy}，现在不动了，程序还占着显存。可能卡住了，也可能在等别的` : t`忙了 ${busy}，现在程序已经退出`, 'gpu', openMonitor);
+  }
+  if (JSON.stringify(warned) === before) return;
+  try { localStorage.setItem('warned', JSON.stringify(warned)); } catch { /* 存不了就只管这一次 */ }
 }
 
 // 看到它了就算看过

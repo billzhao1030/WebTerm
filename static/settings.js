@@ -21,11 +21,12 @@ systemDark.addEventListener('change', () => { if (prefs.theme === 'auto') setPre
 const settingsDialog = $('#settings');
 let settingsPage = 'look';
 
-const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, keys: t`快捷键`, app: 'App' };
+const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, app: 'App' };
 
 function openSettings(page = settingsPage) {
   settingsPage = page;
   renderSettings();
+  if (page === 'snippets') loadSnippets().then(() => { if (settingsPage === 'snippets') renderSettings(); }, toastError);
   if (!settingsDialog.open) settingsDialog.showModal();
 }
 settingsDialog.onclose = () => { recording = null; focusActive(); };
@@ -39,7 +40,7 @@ function renderSettings() {
     button.setAttribute('aria-current', page === settingsPage);
     return button;
   }));
-  const body = settingsPage === 'keys' ? keysPage() : settingsPage === 'app' ? appPage() : itemsPage(SETTINGS[settingsPage].items);
+  const body = settingsPage === 'keys' ? keysPage() : settingsPage === 'snippets' ? snippetsPage() : settingsPage === 'app' ? appPage() : itemsPage(SETTINGS[settingsPage].items);
   settingsDialog.replaceChildren(nav, el('section', {}, el('h3', { textContent: PAGES[settingsPage] }), ...body),
     el('button', { className: 'done', textContent: '×', title: t`关闭`, onclick: () => settingsDialog.close() }));
   settingsDialog.querySelector('section').scrollTop = top;
@@ -55,7 +56,7 @@ async function change(key, value) {
   }
   const done = setPrefs({ [key]: value });
   if (!['range', 'color'].includes(ITEMS[key].type)) renderSettings();
-  if (key === 'sideLoad') showGauge();
+  if (['sideLoad', 'notify', 'fullAlert', 'fullAt', 'gpuAlert'].includes(key)) showGauge();
   if (key === 'sound' && value) ring(); // 先听听是什么声音
   await done;
   settingsDialog.querySelectorAll('.missing-font').forEach((node) => node.replaceWith(fontNote(node.dataset.for)));

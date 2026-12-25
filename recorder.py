@@ -11,7 +11,9 @@ SEGMENT, KEEP = 2 * 1024 * 1024, 3
 
 
 def main(directory):
-    n = size = 0
+    # 重启后接着录：旧的几段还在，从下一段写起
+    n = max((int(name) for name in os.listdir(directory) if name.isdigit()), default=-1) + 1
+    size = 0
     out = None
     while data := os.read(0, 65536):
         if out is None or size > SEGMENT:
@@ -19,8 +21,9 @@ def main(directory):
                 os.close(out)
                 n, size = n + 1, 0
             out = os.open(f"{directory}/{n:08d}", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            if n >= KEEP:
-                os.unlink(f"{directory}/{n - KEEP:08d}")
+            for name in os.listdir(directory):
+                if name.isdigit() and int(name) <= n - KEEP:
+                    os.unlink(f"{directory}/{name}")
         view = memoryview(data)
         while view:
             view = view[os.write(out, view):]

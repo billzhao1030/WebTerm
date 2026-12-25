@@ -97,6 +97,117 @@ class Terminal:
         return self.ws.close_code
 
 
+class RestartTest(unittest.IsolatedAsyncioTestCase):
+    """假装电脑重启：两份 tmux 都没了，记着的是上一次开机。"""
+
+    async def asyncSetUp(self):
+        self.own, self.outside = TMUX_SOCKET + "-boot", OUTSIDE_SOCKET + "-boot"
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state = Path(folder.name)
+        self.places = [self.state / "项目 一", self.state / "b"]
+        for place in self.places:
+            place.mkdir()
+        self.addCleanup(self.kill_tmux)
+        self.start()
+
+    def kill_tmux(self):
+        for sock in (self.own, self.outside):
+            tmux("kill-server", sock=sock)
+            (Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}" / sock).unlink(missing_ok=True)
+
+    def start(self):
+        self.proc, self.port = start_server(str(self.state), "import server, revive; server.LONG = 1; server.WATCH_EVERY = 0.2; revive.EVERY = 0",
+                                            ("--tmux-socket", self.own, "--outside-socket", self.outside))
+        self.addCleanup(self.stop, self.proc)
+
+    def stop(self, proc):
+        proc.terminate()
+        proc.wait(10)
+
+    async def call(self, method, path, **body):
+        async with aiohttp.ClientSession(f"http://127.0.0.1:{self.port}", headers={"Origin": f"http://127.0.0.1:{self.port}"}) as http:
+            async with http.request(method, path, json=body or None) as r:
+                self.assertLess(r.status, 300, await r.text())
+                return await r.json() if r.content_type == "application/json" else None
+
+    def saved(self):
+        return json.loads((self.state / "terminals.json").read_text())
+
+    def out(self, *args):
+        return tmux(*args, sock=self.outside).stdout
+
+    async def test_restart(self):
+        one, two = map(str, self.places)
+        for name in ("甲", "乙", "关掉的"):
+            await self.call("POST", "/api/sessions", name=name, cwd=one)
+        await self.call("DELETE", "/api/sessions/" + quote("关掉的"))
+        for key in ("echo 以前的输出", "sleep 4321"):
+            tmux("send-keys", "-t", "=甲:", key, "Enter", sock=self.own)
+            await asyncio.sleep(0.5)
+        self.out("new-session", "-d", "-s", "工作 区", "-n", "看 #1", "-c", one, "-x", "150", "-y", "40")
+        self.out("split-window", "-h", "-t", "工作 区:", "-c", two)
+        self.out("resize-pane", "-t", "工作 区:.0", "-x", "100")
+        self.out("new-window", "-d", "-t", "工作 区:", "-c", two)
+        self.out("send-keys", "-t", "工作 区:0.1", " exec -a claude sleep 4321", "Enter")
+        await self.call("PUT", "/api/order", names=["乙", "甲"])
+        shape = "#{window_index} #{window_panes} #{window_width}x#{window_height} #{window_active} #{pane_width} #{pane_current_path}"
+        before = self.out("list-panes", "-s", "-t", "=工作 区", "-F", shape)
+        self.assertEqual(before.count("\n"), 3, before)
+
+        async def remembered():
+            commands = {p["command"].split()[0] for s in self.saved()["sessions"].values() for w in s["windows"].values() for p in w["panes"] if p["command"]}
+            return commands == {"sleep", "claude"} and len(self.saved()["sessions"]) == 3
+        self.assertTrue(await eventually(remembered), self.saved())
+        self.assertEqual((self.state / "terminals.json").stat().st_mode & 0o777, 0o600)
+
+        # 关机：tmux 先走。这时候不能把它们忘了
+        self.kill_tmux()
+        await asyncio.sleep(0.6)
+        self.stop(self.proc)
+        self.assertEqual(len(self.saved()["sessions"]), 3)
+
+        # 同一次开机里 tmux 没了，是你自己关的，不替你开回来
+        self.start()
+        self.assertEqual(await self.call("GET", "/api/sessions"), [])
+        self.stop(self.proc)
+
+        saved = self.saved()
+        log = next(s["log"] for s in saved["sessions"].values() if s["name"] == "甲")
+        with open(sorted((self.state / "log" / log).iterdir())[-1], "ab") as file:
+            file.write(b"\x1b]7337;C;12")  # 断电时只写了一半
+        self.places[0].rename(self.state / "搬走了")
+        (self.state / "terminals.json").write_text(json.dumps({**saved, "boot": "上一次"}))
+        self.start()
+        sessions = {s["name"]: s for s in await self.call("GET", "/api/sessions")}
+        self.assertEqual(list(sessions), ["乙", "甲", "tmux:工作 区"])  # 排过的先后也还在
+        self.assertEqual((sessions["甲"]["was"], sessions["乙"]["was"]), (["sleep"], []))
+        self.assertEqual(sessions["tmux:工作 区"]["was"], ["claude"])
+        self.assertEqual(sessions["甲"]["last"], "sleep 4321")
+
+        async def same_shape():
+            now = self.out("list-panes", "-s", "-t", "=工作 区", "-F", shape)
+            return now == before.replace(one, os.path.expanduser("~"))  # 文件夹不在了就开在主目录
+        self.assertTrue(await eventually(same_shape), (before, self.out("list-panes", "-s", "-t", "=工作 区", "-F", shape)))
+        self.assertEqual(self.out("list-windows", "-t", "=工作 区", "-F", "#{window_name}").splitlines()[0], "看 #1")
+
+        # 命令打在提示符后面，没有替你按回车
+        async def typed():
+            return re.search(r"\S.*claude 4321 --continue$", self.out("capture-pane", "-p", "-J", "-t", "工作 区:0.1").strip())
+        self.assertTrue(await eventually(typed, 15), self.out("capture-pane", "-p", "-t", "工作 区:0.1"))
+        recording = b"".join(p.read_bytes() for p in sorted((self.state / "log" / log).iterdir()))
+        self.assertIn("以前的输出".encode(), recording)
+        self.assertEqual((recording.count(b"\x1b]7337;R;"), recording.count(b"\x1b]7337;C;12\x18")), (1, 0))
+
+        async def prompt_after():
+            data = b"".join(p.read_bytes() for p in sorted((self.state / "log" / log).iterdir()))
+            return b"\x1b]7337;P;" in data.split(b"\x1b]7337;R;")[1]
+        self.assertTrue(await eventually(prompt_after), "新的 shell 接着录在后面")
+        # 再重启一次：还没接着跑的命令，仍然记着
+        self.assertEqual(self.saved()["boot"], server.revive.BOOT.read_text().strip())
+        self.assertIn("claude 4321", json.dumps(self.saved()))
+
+
 class ServerTest(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
@@ -626,11 +737,83 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         several = await asyncio.gather(*(get("/api/monitor") for _ in range(5)))
         self.assertEqual(len({one["ts"] for _, one in several}), 1)  # 几个人同时看，只采一次
         _, load = await get("/api/load")
-        self.assertEqual(set(load), {"cpu", "mem", "gpu", "vram"})
+        self.assertEqual(set(load), {"cpu", "mem", "gpu", "vram", "disk", "stopped"})
         self.assertTrue(0 <= load["cpu"] <= 100 and 0 < load["mem"] <= 100)
         self.assertEqual((await get("/api/monitor", since="x"))[0], 400)
         async with self.http.get("/api/monitor", headers={"Host": "evil.example"}) as r:
             self.assertEqual(r.status, 403)
+
+    async def test_save_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+
+            async def read(name):
+                return (await self.look("/api/file", path=str(tmp / name)))[1]
+
+            async def save(name, text, version):
+                return await self.look("/api/save", path=str(tmp / name), text=text, version=version)
+
+            # 编码、换行、BOM、权限、链接都照旧
+            for name, before, after in (("a.sh", b"echo 1\n", "echo 2\n中文 🙂"), ("crlf.txt", b"a\r\nb\r\n", "a\nc\n"), ("gbk.txt", "简体中文".encode("gbk"), "改成繁體"),
+                                        ("bom.csv", b"\xef\xbb\xbfa,b", "a,c"), ("empty", b"", "x\n")):
+                (tmp / name).write_bytes(before)
+                (tmp / name).chmod(0o750)
+                (tmp / f"link-{name}").symlink_to(tmp / name)
+                file = await read(f"link-{name}")
+                self.assertTrue(file["version"], name)
+                status, answer = await save(f"link-{name}", after, file["version"])
+                self.assertEqual(status, 200, answer)
+                encoding, eol = {"gbk.txt": ("gbk", "\n"), "bom.csv": ("utf-8-sig", "\n"), "crlf.txt": ("utf-8", "\r\n")}.get(name, ("utf-8", "\n"))
+                self.assertEqual((tmp / name).read_bytes(), after.replace("\n", eol).encode(encoding))
+                self.assertEqual(((tmp / name).stat().st_mode & 0o777, (tmp / f"link-{name}").is_symlink()), (0o750, True))
+                self.assertEqual(answer["version"], (await read(name))["version"])
+            # 硬链接的两头还是同一个文件
+            os.link(tmp / "a.sh", tmp / "same.sh")
+            self.assertEqual((await save("a.sh", "3", (await read("a.sh"))["version"]))[0], 200)
+            self.assertEqual((tmp / "same.sh").read_text(), "3")
+            # 别处改过：不盖掉
+            old = (await read("crlf.txt"))["version"]
+            (tmp / "crlf.txt").write_text("别人改的")
+            self.assertEqual((await save("crlf.txt", "我改的", old))[0], 412)
+            self.assertEqual((tmp / "crlf.txt").read_text(), "别人改的")
+            # 改不了的：只读、二进制、太大、换行混着、不是正经文字
+            for name, data in (("readonly", b"x"), ("bin", b"a\0b"), ("big", b"a" * (server.TEXT_MAX + 1)), ("mixed", b"a\r\nb\n"), ("broken", b"ok \xff\xff\xff\n")):
+                (tmp / name).write_bytes(data)
+                (tmp / name).chmod(0o440 if name == "readonly" else 0o640)
+                self.assertFalse((await read(name)).get("version"), name)
+                self.assertEqual((await save(name, "x", hashlib.sha256(data).hexdigest()))[0], 409, name)
+                self.assertEqual((tmp / name).read_bytes(), data)
+            self.assertEqual((await save("nope", "x", old))[0], 409)
+            self.assertFalse((tmp / "nope").exists())
+            version = (await read("a.sh"))["version"]
+            self.assertEqual((await save("a.sh", "a" * (server.TEXT_MAX + 1), version))[0], 409)
+            for bad in ({"path": "a.sh"}, {"text": 1}, {"version": None}, {"text": "\ud800"}):
+                body = {"path": str(tmp / "a.sh"), "text": "x", "version": version, **bad}
+                self.assertEqual((await self.look("/api/save", **body))[0], 400, bad)
+            self.assertEqual([p.name for p in tmp.iterdir() if p.name.startswith(".")], [])
+            async with self.http.post("/api/save", json={"path": str(tmp / "a.sh"), "text": "evil", "version": version}, headers={"Origin": "http://evil.example"}) as r:
+                self.assertEqual(r.status, 403)
+            self.assertEqual((tmp / "a.sh").read_text(), "3")
+
+    def test_gpu_goes_idle(self):
+        def run(*spells, memory=90):
+            """spells：(多久, 使用率)；每分钟采一次。返回说了几次、最后一次说的。"""
+            work, said, now = server.sysmon.Work(), [], 1000
+            for minutes, util, *held in spells:
+                for _ in range(minutes):
+                    now += 60
+                    work.look(now, util, held[0] if held else memory)
+                    if work.stopped and work.stopped not in said:
+                        said.append(work.stopped)
+            return said
+        self.assertEqual(run((30, 95), (2, 0)), [])  # 刚停一会儿，可能在存档
+        self.assertEqual(run((30, 95), (2, 0), (30, 95), (2, 0)), [])
+        said = run((30, 95), (10, 0))
+        self.assertEqual([(s["seconds"], s["held"]) for s in said], [(1800, True)])  # 显存还占着，可能卡住了
+        self.assertEqual([s["held"] for s in run((30, 95), (10, 0, 1))], [False])  # 程序退了
+        self.assertEqual(run((5, 95), (30, 0)), [])  # 只跑了一小会儿，不用说
+        self.assertEqual(len(run((30, 95), (10, 0), (30, 95), (10, 0))), 2)
+        self.assertEqual(run((600, 0)), [])
 
     async def test_order(self):
         """自己排的先后：所有设备一样，改名不变，新开的在最后，记坏了也能用。"""

@@ -10,6 +10,7 @@ import contextvars
 import ctypes
 import errno
 import fcntl
+import hashlib
 import ipaddress
 import itertools
 import json
@@ -31,6 +32,7 @@ from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 from aiohttp import WSMsgType, web
 
+import revive
 import sysmon
 
 ROOT = Path(__file__).resolve().parent
@@ -263,15 +265,17 @@ class Tmux:
 
     def __init__(self, socket_name, *options):
         self.socket = socket_name
+        self.apart = []  # 重启后开第一个会话时用，见 Engine.revive
         # -u：不管继承到什么 locale 都按 UTF-8 走
         self.argv = ["tmux", "-u", "-L", socket_name, *options]
-        self.env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        # tmux 可能是由我们拉起来的，systemd 给本服务的那几个别传进你的 shell
+        self.env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE", "PYTHONUNBUFFERED", "INVOCATION_ID", "MANAGERPID", "SYSTEMD_EXEC_PID")}
         self.env["TERM"] = "xterm-256color"
         self.env.setdefault("LANG", "C.UTF-8")
 
     async def run(self, *args):
         proc = await asyncio.create_subprocess_exec(
-            *self.argv, *args, env=self.env,
+            *self.apart, *self.argv, *args, env=self.env,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         out, err = await proc.communicate()
@@ -351,6 +355,15 @@ RUNNERS = re.compile(r"(python|node|bun|deno|ruby|perl|bash|sh|zsh|uv|npx|sudo|e
 AGENTS = {"claude", "codex", "gemini", "opencode", "aider"}  # 整屏聊天的程序，做完了不会退出，要看画面动不动
 
 
+def command_line(pid):
+    try:
+        argv = [a for a in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0") if a]
+    except OSError:
+        return ""
+    line = shlex.join(argv) if len(argv) > 1 else "".join(argv)  # 有的程序会把整条命令写进第一项
+    return line if line.isprintable() and len(line) < 2000 else ""
+
+
 def foreground(shell_pid):
     """这个窗格里正在前台跑的程序：(进程号, 名字)；停在提示符上就 None。bash train.sh 的名字是 train.sh。"""
     try:
@@ -374,6 +387,7 @@ class Watch:
     def __init__(self):
         self.program = self.screen = self.moving = None
         self.started = self.moved = 0
+        self.command = ""  # 完整的命令，重启后用得到
 
     def look(self, now, program, screen, touched):
         """touched：你最后一次在这个会话里按键的时间。你正用着，就不用说。"""
@@ -382,6 +396,7 @@ class Watch:
             if self.program and program is None and now - self.started >= LONG and now - touched >= QUIET:
                 news = self.news(now, "done", now - self.started)
             self.program, self.started, self.screen, self.moving = program, now, screen, None
+            self.command = command_line(program[0]) if program else ""
             return news
         if screen != self.screen:
             self.screen, self.moved = screen, now
@@ -402,10 +417,16 @@ class Watcher:
 
     def __init__(self, tmux):
         self.tmux, self.watches, self.news = tmux, {}, {}
+        self.panes = None  # 上次看到的全部窗格；还没看过，或者没看成，就是 None
 
     async def look(self, now):
         try:
-            panes = [line.split() for line in (await self.tmux.run("list-panes", "-a", "-F", "#{session_id} #{pane_id} #{pane_pid}")).splitlines()]
+            self.panes = revive.parse(await self.tmux.run("list-panes", "-a", "-F", revive.FORMAT))
+        except TmuxError as e:
+            self.panes = [] if Tmux.NO_SERVER.search(str(e)) else None
+            return
+        panes = [(p["session_id"], p["pane_id"], p["pane_pid"]) for p in self.panes]
+        try:
             clients = [line.split() for line in (await self.tmux.run("list-clients", "-F", "#{session_id} #{client_activity}")).splitlines()]
         except TmuxError:
             return
@@ -437,7 +458,11 @@ class Watcher:
                 await self.look(time.time())
             except Exception as e:  # 看守出了错也不能停，更不能连累终端
                 print(f"看守出错：{e!r}", file=sys.stderr, flush=True)
+            self.after(time.time())
             await asyncio.sleep(WATCH_EVERY)
+
+    def after(self, now):
+        """每看完一次叫一下，Engine 会换掉它。"""
 
 
 class Engine:
@@ -450,21 +475,95 @@ class Engine:
         self.commands = {}  # 录像 → (看到哪个文件, 看到哪里, 最近一条命令)
         self.order_file = state_dir / "order.json"  # 用户自己排的先后，所有设备共用
         self.watchers = [Watcher(self.own), Watcher(self.outside)]
+        self.watchers[0].after = self.remember
+        self.memory = revive.Memory(state_dir / "terminals.json")
+        self.waiting = {}  # 重启后还没接着跑的：(自己的？, 窗格) → 当时的命令
+        self.typing = set()
+
+    def remember(self, now):
+        """记下现在开着什么，重启后照着重开。"""
+        alive = {}
+        for own, watcher in zip((True, False), self.watchers):
+            if watcher.panes is None:
+                return
+            commands = {}
+            for pane, watch in watcher.watches.items():
+                if watch.program and now - watch.started >= LONG:
+                    commands[pane] = watch.command
+                    self.waiting.pop((own, pane), None)
+                elif command := self.waiting.get((own, pane)):
+                    commands[pane] = command
+            alive |= revive.entries(own, watcher.panes, commands)
+        self.memory.update(now, alive)
+
+    async def revive(self):
+        """电脑重启过就把终端都开回来。要在接待网页之前做完，不然网页会以为它们没了。"""
+        order = read_json(self.order_file, list) or []
+        old = sorted(self.memory.load().items(), key=lambda item: (order.index(item[0]) if item[0] in order else len(order), item[1]["created"]))
+        renamed = {}
+        for key, entry in old:
+            # tmux 要是我们用 systemd 起的服务拉起来的，就让它自己待一处：内存爆了的时候，系统不会把它和网页服务一起杀掉
+            tmux = self.own if entry["own"] else self.outside
+            if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run") and not await tmux.sessions():
+                tmux.apart = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--"]
+            try:
+                if renewed := await self.reopen(entry):
+                    renamed[key] = renewed
+            except Exception as e:  # 一个开不回来，别的照开
+                print(f"重启后没能开回 {entry.get('name')!r}：{e!r}", file=sys.stderr, flush=True)
+            finally:
+                tmux.apart = []
+        if old:
+            await self.sweep_logs()
+            write_file(self.order_file, json.dumps([renamed[key] for key in order if key in renamed]).encode())
+            print(f"电脑重启过，开回了 {len(renamed)} 个终端", flush=True)
+
+    async def reopen(self, entry):
+        tmux = self.own if entry["own"] else self.outside
+        commands = [pane["command"] for window in entry["windows"].values() for pane in window["panes"]]
+        if entry["own"]:
+            log = entry["log"] if re.fullmatch(r"[0-9a-f]{16}", entry["log"]) else None
+            if log:
+                revive.close_recording(self.logs / log)
+            if not await self.create(entry["name"], revive.folder(next(iter(entry["windows"].values()))["panes"][0]["cwd"]), log):
+                return None
+        else:
+            typed = await revive.rebuild(tmux, entry, literal, argument)
+            if typed is None:
+                return None
+            for pane, command in typed:
+                if command:
+                    task = asyncio.create_task(revive.type_ahead(tmux, pane, command, argument))
+                    self.typing.add(task)
+                    task.add_done_callback(self.typing.discard)
+        session = await tmux.find(entry["name"])
+        panes = (await tmux.run("list-panes", "-s", "-t", session["id"], "-F", "#{pane_id}")).split()
+        self.waiting |= {(entry["own"], pane): command for pane, command in zip(panes, commands) if command}
+        return revive.session_key(entry["own"], session["id"], session["created"])
+
+    def was(self, own, session_id):
+        """重启前在跑、现在还没接着跑的程序。"""
+        panes = self.watchers[not own].panes or []
+        return [name for p in panes if p["session_id"] == session_id and (command := self.waiting.get((own, p["pane_id"])))
+                and (name := re.sub(r"\.(js|mjs|cjs)$", "", next((os.path.basename(a) for a in command.split() if not a.startswith("-") and not RUNNERS.fullmatch(os.path.basename(a))), command.split()[0])))]
 
     async def watch(self, _app):
+        await self.revive()
         tasks = [asyncio.create_task(w.run()) for w in self.watchers]
         yield
         for task in tasks:
             task.cancel()
+        self.memory.save(time.time())
 
     def locate(self, address):
         return (self.outside, address[len(OUTSIDE):]) if address.startswith(OUTSIDE) else (self.own, address)
 
     async def sessions(self):
         own, outside = await asyncio.gather(self.own.sessions(), self.outside.sessions())
-        for sessions, watcher in zip((own, outside), self.watchers):
+        for sessions, watcher, tmux in zip((own, outside), self.watchers, (self.own, self.outside)):
             for s in sessions:
                 s["news"] = watcher.news.get(s["id"])
+                s["was"] = self.was(tmux is self.own, s["id"])
         attach = ["tmux", "attach", "-t"] if self.outside.socket == "default" else ["tmux", "-L", self.outside.socket, "attach", "-t"]
         commands = await asyncio.to_thread(lambda: [self.last_command(s["log"]) for s in own])
         found = [{**s, "own": True, "last": last} for s, last in zip(own, commands)] + [
@@ -501,17 +600,16 @@ class Engine:
 
     @staticmethod
     def key(session):
-        """改了名还是它。tmux 重启后编号会从头来，所以带上创建时间。"""
-        return f"{'own' if session['own'] else 'tmux'} {session['id']} {session['created']}"
+        return revive.session_key(session["own"], session["id"], session["created"])
 
     async def arrange(self, names):
         keys = {s["name"]: self.key(s) for s in await self.sessions()}
         write_file(self.order_file, json.dumps([keys[name] for name in names if name in keys]).encode())
 
-    async def create(self, name, cwd):
-        """建好返回 True，重名返回 False。"""
-        log = secrets.token_hex(8)
-        (self.logs / log).mkdir(mode=0o700, parents=True)
+    async def create(self, name, cwd, log=None):
+        """建好返回 True，重名返回 False。log：重启后接着用的旧录像。"""
+        fresh, log = not log, log or secrets.token_hex(8)
+        (self.logs / log).mkdir(mode=0o700, parents=True, exist_ok=not fresh)
         target = f"={name}:"
         try:
             # 一次交给 tmux，录制才赶得上 shell 的第一个字
@@ -522,11 +620,13 @@ class Engine:
                 ";", "pipe-pane", "-O", "-t", target,
                 shlex.join(["exec", sys.executable, "-ISE", str(ROOT / "recorder.py"), str(self.logs / log)]))
         except TmuxError as e:
-            shutil.rmtree(self.logs / log, ignore_errors=True)
+            if fresh:
+                shutil.rmtree(self.logs / log, ignore_errors=True)
             if "duplicate session" in str(e):
                 return False
             raise
-        await self.sweep_logs()
+        if fresh:
+            await self.sweep_logs()
         return True
 
     async def sweep_logs(self):
@@ -837,6 +937,20 @@ def decode(data, cut):
     return data.decode("utf-8", "replace")
 
 
+def text_style(data):
+    """改完要照旧存回去：(编码, 换行)。存回去会走样的就 None，只给看。"""
+    for encoding in ("utf-8-sig" if data.startswith(codecs.BOM_UTF8) else "utf-8", "gb18030"):
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        lone = text.replace("\r\n", "")
+        if "\0" in text or text.encode(encoding) != data or "\r" in lone or ("\r\n" in text and "\n" in lone):
+            return None
+        return encoding, "\r\n" if "\r\n" in text else "\n"
+    return None
+
+
 def open_file(path):
     # NONBLOCK：万一是管道，打开时不会一直等
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
@@ -856,7 +970,55 @@ def read_file(path):
         data = file.read(TEXT_MAX + 1)  # /proc 里的文件大小写着 0，所以看读到了多少
         cut = len(data) > TEXT_MAX
         text = decode(data[:TEXT_MAX], cut)
-        return {**about, "kind": "other"} if text is None else {**about, "kind": "text", "text": text, "cut": cut}
+        return {**about, "kind": "other"} if text is None else {
+            **about, "kind": "text", "text": text, "cut": cut,
+            "version": hashlib.sha256(data).hexdigest() if not cut and os.access(path, os.W_OK) and text_style(data) else None}  # 有它才能改
+
+
+class Changed(Exception):
+    pass
+
+
+def save_file(path, text, version):
+    """version 是打开时看到的那份。编码、换行、权限都不变；中途断电也不会剩半个文件。"""
+    path = os.path.realpath(path)
+    fd, info = open_file(path)
+    with open(fd, "rb") as file:
+        data = file.read(TEXT_MAX + 1) if stat.S_ISREG(info.st_mode) else b"\0"
+    style = text_style(data) if len(data) <= TEXT_MAX else None
+    if not style:
+        raise OSError(errno.EINVAL, say("这个文件在这里改不了", "This file cannot be edited here"))
+    if not os.access(path, os.W_OK):
+        raise PermissionError
+    if hashlib.sha256(data).hexdigest() != version:
+        raise Changed
+    data = text.replace("\n", style[1]).encode(style[0])
+    if len(data) > TEXT_MAX:
+        raise OSError(errno.EFBIG, say("太大了，最多 512 KB", "Too large, the limit is 512 KB"))
+    folder, name = os.path.split(path)
+    # 换成新文件最稳，但硬链接、别人的文件、带特殊属性的，换了就不是原来那个，只能就地写
+    if info.st_nlink == 1 and info.st_uid == os.geteuid() and not os.listxattr(path) and os.access(folder, os.W_OK):
+        draft = os.path.join(folder, f".{name[:80]}.{secrets.token_hex(4)}.webterm")
+        try:
+            with open(draft, "xb") as file:
+                file.write(data)
+                file.flush()
+                os.fchown(file.fileno(), -1, info.st_gid)
+                os.fchmod(file.fileno(), stat.S_IMODE(info.st_mode))
+                os.fsync(file.fileno())
+            os.replace(draft, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(draft)
+            raise
+    else:
+        with open(path, "r+b") as file:
+            file.write(data)
+            file.truncate()
+            file.flush()
+            os.fsync(file.fileno())
+    info = os.stat(path)
+    return {"version": hashlib.sha256(data).hexdigest(), "size": info.st_size, "mtime": info.st_mtime}
 
 
 def new_file(folder, name):
@@ -1078,8 +1240,11 @@ async def arrange_sessions(request):
 
 
 async def kill_session(request):
-    tmux, name = request.app[ENGINE].locate(request.match_info["name"])
-    await tmux.kill(name)
+    engine = request.app[ENGINE]
+    tmux, name = engine.locate(request.match_info["name"])
+    if session := await tmux.find(name):
+        await tmux.kill(name)
+        engine.memory.forget(revive.session_key(tmux is engine.own, session["id"], session["created"]))
     return web.Response(status=204)
 
 
@@ -1124,6 +1289,23 @@ async def show_file(request):
         return web.json_response(await asyncio.to_thread(read_file, path))
     except (OSError, ValueError) as e:
         raise web.HTTPNotFound(text=why(e))
+
+
+async def write_text(request):
+    try:
+        body = json.loads(await request.read())
+        path, text, version = body["path"], body["text"], body["version"]
+        if not (is_path(path) and isinstance(text, str) and isinstance(version, str)):
+            raise ValueError
+        text.encode()
+    except (ValueError, KeyError, TypeError):
+        raise web.HTTPBadRequest(text=say("要有 path、text 和 version", "path, text and version are needed"))
+    try:
+        return web.json_response(await asyncio.to_thread(save_file, path, text, version))
+    except Changed:
+        raise web.HTTPPreconditionFailed(text=say("这个文件在别处改过了", "This file was changed elsewhere"))
+    except (OSError, ValueError) as e:
+        raise web.HTTPConflict(text=why(e))
 
 
 async def send_file(path, response, request):
@@ -1264,7 +1446,7 @@ async def show_monitor(request):
 
 
 async def show_load(request):
-    return web.json_response(await request.app[MONITOR].brief())
+    return web.json_response(await request.app[MONITOR].brief(fresh="idle" not in request.query))
 
 
 async def index(request):
@@ -1299,6 +1481,7 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_get("/api/complete", get_completions)
     app.router.add_post("/api/dirs", show_dirs)
     app.router.add_post("/api/file", show_file)
+    app.router.add_post("/api/save", write_text)
     app.router.add_post("/api/upload", upload)
     app.router.add_post("/api/download", download)
     app.router.add_post("/api/mkdir", make_folder)
@@ -1308,7 +1491,7 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_post("/api/search", search)
     app.router.add_get("/api/monitor", show_monitor)
     app.router.add_get("/api/load", show_load)
-    for name in ("layout", "prefs"):  # 布局；公用的设置
+    for name in ("layout", "prefs", "snippets"):  # 布局；公用的设置；常用命令
         app.router.add_get(f"/api/{name}", get_saved(name))
         app.router.add_put(f"/api/{name}", put_saved(name))
     app.router.add_get("/ws", terminal)

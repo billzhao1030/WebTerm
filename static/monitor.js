@@ -222,9 +222,16 @@ const gauge = $('#gauge');
 gauge.title = t`系统监控`;
 gauge.onclick = () => { setDrawer(false); openMonitor(); };
 
+let turn = 0;
 async function showGauge() {
-  if (document.hidden) return;
-  const load = prefs.sideLoad ? await api('GET', '/api/load').catch(() => null) : null; // 断线时终端自己会说
+  const alerts = prefs.notify && (prefs.fullAlert || prefs.gpuAlert);
+  const { hidden } = document;
+  if (hidden && (!alerts || ++turn % 4)) return; // 没在看：一分钟问一次就够，只为了提醒
+  const wanted = prefs.sideLoad && !hidden;
+  const latest = wanted || alerts ? await api('GET', wanted ? '/api/load' : '/api/load?idle').catch(() => null) : null; // 断线时终端自己会说
+  if (latest) checkLoad(latest);
+  if (hidden) return;
+  const load = wanted ? latest : null;
   const cells = load ? [['CPU', load.cpu], [t`内存`, load.mem], ['GPU', load.gpu], [t`显存`, load.vram]].filter(([, value]) => value != null) : [];
   gauge.replaceChildren(icon('pulse'), ...(cells.length ? cells.map(([name, value]) => {
     const cell = el('span', { className: 'cell' }, el('small', { textContent: name }), `${Math.round(value)}%`);

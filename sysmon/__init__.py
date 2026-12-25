@@ -163,6 +163,26 @@ def gpu_processes():
     return sorted(found.values(), key=lambda row: -row["mb"])
 
 
+class Work:
+    """盯一张显卡：忙了好一阵，然后停了，就记一笔。训练跑完、报错退出、卡住，都是这个样子。"""
+
+    BUSY, LONG, QUIET = 10, 600, 170  # 使用率 %；忙了这么多秒才算数；停了这么多秒才算停（存档、验证也会停一下）
+
+    def __init__(self):
+        self.started = self.paused = self.stopped = None
+        self.memory = 0
+
+    def look(self, now, util, memory):
+        if util >= self.BUSY:
+            self.started, self.paused, self.memory = self.started or now, None, max(self.memory, memory)
+        elif self.started:
+            self.paused = self.paused or now
+            if now - self.paused >= self.QUIET:
+                if self.paused - self.started >= self.LONG:
+                    self.stopped = {"at": int(self.paused), "seconds": round(self.paused - self.started), "held": memory > self.memory / 2}
+                self.started, self.paused, self.memory = None, None, 0
+
+
 class Monitor:
     def __init__(self):
         self.lock = asyncio.Lock()
@@ -171,6 +191,7 @@ class Monitor:
         self.cpu, self.net = cpu_times(), (time.time(), *traffic())
         self.procs = (0, {})  # 上次看进程的时间和结果
         self.top, self.on_gpu = [], []
+        self.work = {}  # 第几张显卡 → Work
         with open("/proc/cpuinfo") as f:
             self.about = {"host": socket.gethostname(), "cpu": next((line.split(":", 1)[1].strip() for line in f if line.startswith("model name")), "")}
 
@@ -207,6 +228,8 @@ class Monitor:
                        "memory": mem, "gpus": cards, "disks": disks()}
         self.history.append({"ts": now, "cpu": cores[0], "mem": round(100 * mem["used"] / mem["total"], 1), "gpus": [[g["util"], g["mem"]] for g in cards],
                              "down": max(0, down - down_before) / seconds, "up": max(0, up - up_before) / seconds})
+        for card in cards:
+            self.work.setdefault(card["index"], Work()).look(now, card["util"], card["mem"])
         while self.history[0]["ts"] < now - WINDOW - IDLE:
             self.history.popleft()
 
@@ -230,9 +253,10 @@ class Monitor:
         latest = await self.sample(processes=True)
         return {**latest, "window": WINDOW, "history": [point for point in self.history if point["ts"] > since], "top": self.top, "gpu_processes": self.on_gpu}
 
-    async def brief(self):
-        """侧栏底下那一条。"""
-        await self.sample(GLANCE - 1)  # 开着几个网页也只采一份
+    async def brief(self, fresh):
+        """侧栏底下那一条，和提醒要看的。fresh 是假的就给现成的，不为它多采一次。"""
+        await self.sample(GLANCE - 1 if fresh else 2 * IDLE)  # 开着几个网页也只采一份
         point = self.history[-1]
         card = max(point["gpus"], default=None)  # 有几张卡就看最忙的那张
-        return {"cpu": point["cpu"], "mem": point["mem"], "gpu": card and card[0], "vram": card and card[1]}
+        return {"cpu": point["cpu"], "mem": point["mem"], "gpu": card and card[0], "vram": card and card[1], "disk": max((d["pct"] for d in self.latest["disks"]), default=0),
+                "stopped": max((w.stopped for w in self.work.values() if w.stopped), key=lambda s: s["at"], default=None)}
