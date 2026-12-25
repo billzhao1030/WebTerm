@@ -56,6 +56,7 @@ button.danger { background: var(--red); color: #fff; }
 #new { padding: 7px 10px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 550; }
 #new:hover { filter: brightness(1.08); }
 #new span { flex: 1; text-align: left; } #new kbd { font: 11px system-ui, sans-serif; opacity: .75; }
+#board { display: flex; margin-top: 6px; border-radius: 7px; background: var(--button); } #board button { padding: 6px 10px; background: none; } #notes-btn { flex: 1; } #board button:hover { background: var(--hover); } #board.active { box-shadow: inset 0 0 0 1px var(--accent); }
 #sessions { flex: 1; min-height: 0; margin: 8px -4px; padding: 2px 4px; overflow-y: auto; scrollbar-width: thin; }
 #sessions h3 { margin: 16px 8px 4px; font-size: 11px; font-weight: 500; color: var(--dim); }
 #sessions .row { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 2px; padding: 6px 8px; border-radius: 9px; cursor: pointer; }
@@ -88,7 +89,7 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 
 .rail #side { width: 56px; padding: 10px 8px; align-items: center; }
 .rail .brand { flex-direction: column; height: auto; padding: 0; gap: 6px; } .rail .brand b, .rail #side span:not(.badge), .rail #new kbd, .rail #sessions h3, .rail #side .row button, .rail #side-edge { display: none !important; }
-.rail #side .row { padding: 5px; } .rail #side footer { flex-direction: column; } .rail #new { padding: 8px; }
+.rail #side .row { padding: 5px; } .rail #side footer { flex-direction: column; } .rail #new { padding: 8px; } .rail #new-note { display: none !important; } .rail #board button { padding: 8px; }
 .rail #sessions h3 + .row { margin-top: 14px; }
 
 #row-menu { display: flex; flex-direction: column; min-width: 190px; padding: 5px; } #row-menu button { padding: 6px 12px; text-align: left; background: none; } #row-menu button:hover, #row-menu button:focus { background: var(--button); outline: 0; }
@@ -245,7 +246,7 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 #bar, #keys, #scrim { display: none; }
 @media (hover: none) { #sessions .row [data-act=more] { display: flex; } #sessions .row .icon { width: 17px; height: 17px; } }
 /* 小于 16px 的输入框，iPhone 一点就会把整页放大 */
-@media (pointer: coarse) { .composer textarea, .find input, input.rename, .item input[type=text], .xterm-helper-textarea { font-size: 16px !important; } .term-screen { touch-action: none; } }
+@media (pointer: coarse) { .composer textarea, .notes textarea, .notes input, .find input, input.rename, .item input[type=text], .xterm-helper-textarea { font-size: 16px !important; } .term-screen { touch-action: none; } }
 @media (max-width: 700px) {
   body { flex-direction: column; }
   #dock { min-height: 0; width: 100%; }
@@ -311,3 +312,21 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 .snippet-row { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; } .snippet-row input { flex: 0 1 150px; min-width: 0; } .snippet-row textarea { flex: 1; min-width: 0; max-height: 200px; resize: vertical; field-sizing: content; scrollbar-width: none; font-family: var(--mono); }
 .snippet-row input, .snippet-row textarea { font-size: 13px; padding: 5px 8px; color: var(--text); background: var(--term); border: 1px solid var(--line); border-radius: 7px; } .snippet-row .plain { padding: 7px; background: none; }
 .card .keep { display: inline-flex; align-items: center; }
+
+/* ---------- 白板 ---------- */
+.notes { display: flex; height: 100%; container-type: inline-size; background: var(--term); }
+.notes .side { flex: none; width: clamp(170px, 34%, 250px); display: flex; flex-direction: column; background: var(--desk); border-right: 1px solid var(--line); } .notes .page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.notes header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 42px; padding: 0 10px; }
+.notes .where { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 6px; background: none; } .notes .where:hover { background: var(--button); } .notes .where b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.notes .side > input { flex: none; margin: 0 10px 8px; min-width: 0; padding: 4px 9px; font: inherit; color: inherit; background: var(--term); border: 1px solid var(--line); border-radius: 8px; outline: 0; } .notes .side > input:focus { border-color: var(--accent); }
+.notes .list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 8px 10px; user-select: none; -webkit-user-select: none; } .notes .list .hint { padding: 6px; }
+.note { margin-bottom: 2px; padding: 7px 10px; border-radius: 9px; cursor: pointer; } .note:hover { background: var(--button); } .note:focus-visible { outline: 1px solid var(--accent); } .note[aria-selected=true] { background: var(--menu); box-shadow: 0 1px 3px var(--shadow); }
+.note div { display: flex; align-items: center; gap: 6px; } .note b { flex: 1; font-weight: 550; } .note b, .note span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .note span { font-size: 11px; color: var(--dim); } .note .icon { width: 12px; height: 12px; color: var(--accent); }
+.notes .about { flex: 1; min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); } .notes .about.failed { color: var(--red); }
+.notes .tools { flex: none; display: flex; gap: 2px; } .notes .plain[aria-pressed=true] { color: var(--accent); } .notes .back { display: none; }
+.notes textarea { flex: 1; min-height: 0; padding: 6px 18px 18px; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: var(--weight) var(--size)/calc(var(--line-height) + .1) var(--mono); font-variant-ligatures: none; tab-size: 4; }
+.notes footer { flex: none; padding: 8px 12px; border-top: 1px solid var(--line); } .notes .fill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--accent); color: var(--on-accent, #fff); }
+.notes .page.none > * { visibility: hidden; }
+@container (max-width: 520px) { .notes .side { width: 100%; border: 0; } .notes .page { display: none; } .notes.reading .side { display: none; } .notes.reading .page { display: flex; } .notes .back { display: flex; } }
+.ask input.rename { display: block; margin: 10px 0 16px; padding: 5px 9px; }
+#row-menu .count { display: flex; justify-content: space-between; gap: 24px; } #row-menu .count small { color: var(--dim); } #row-menu .first { margin-top: 5px; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }

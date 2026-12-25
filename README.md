@@ -41,6 +41,7 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
 | Which command failed, and where does its output start? | One card per command, with a green or red dot, the time it took, and a copy button. |
 | A long run ends while you are elsewhere | You get a notice. The same happens when Claude Code or Codex waits for you. |
 | You need to look at a file, change a line, or copy something over | A directory tree beside the terminal. Click to view, edit in place, drag to upload. |
+| You want to draft a command, or jot something down | Notes beside the terminal. One click sends a line to the prompt. |
 | Is the GPU still busy? | Live numbers in the sidebar, and a full monitor one click away. |
 | You move from the desktop to a laptop or a phone | The same terminals, in the same layout. |
 | The machine restarts | Terminals come back with their names, folders and earlier output. |
@@ -57,6 +58,9 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
     <td><img src="docs/images/edit.png" alt="A Python file open in the editor, with the directory tree on the right"></td>
   </tr>
 </table>
+
+<p align="center"><strong>Write it in a note first, then send it to the terminal</strong></p>
+<p align="center"><img src="docs/images/notes.png" width="860" alt="Notes beside a terminal, with a list in folders on the left and the open note on the right"></p>
 
 <table>
   <tr>
@@ -84,6 +88,11 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
 
 - **A directory tree that follows your `cd`**, with view, edit, upload, download, new folder, and delete with undo.
 - **Safe edits.** Encoding and permissions stay as they were, and a change made elsewhere is never overwritten silently.
+
+**Notes**
+
+- **Jot things down without losing them.** Keep as many notes as you like. They save as you type, on every device, with search, pins, folders, and 30 days to undo a delete.
+- **Send to the terminal in one click.** The line under the cursor, or the lines you selected. Nothing runs until you press Enter.
 
 **Staying informed**
 

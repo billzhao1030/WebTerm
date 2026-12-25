@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 from urllib.parse import quote, unquote
@@ -30,6 +31,7 @@ SSO_DIR = tempfile.TemporaryDirectory()
 os.environ["PORTBOARD_SSO"] = SSO_DIR.name + "/sso.json"  # 用自己的密码文件，不碰真的
 TEST_HOME = tempfile.TemporaryDirectory()
 os.environ["HOME"] = TEST_HOME.name  # 起的每个 shell 都会写 ~/.bash_history，别碰真的
+import notes  # noqa: E402
 import server  # noqa: E402
 from server import sso  # noqa: E402
 
@@ -285,6 +287,53 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((len(dirs[f"{top}/many"]["items"]), dirs[f"{top}/many"]["more"]), (server.LIST_MAX, 3))
         for bad in ({}, {"paths": "x"}, {"paths": ["relative"]}, {"paths": [1]}, {"paths": ["/"] * (server.DIRS_MAX + 1)}):
             self.assertEqual((await self.look("/api/dirs", **bad))[0], 400, bad)
+
+    async def test_notes(self):
+        async def put(key, status=200, **change):
+            async with self.http.put(f"/api/notes/{key}", json={"text": "一", "folder": "", "pinned": False, "deleted": False, "rev": 0, **change}) as r:
+                self.assertEqual(r.status, status, await r.text())
+                return await r.json() if status == 200 else await r.text()
+
+        async def get(mark=""):
+            async with self.http.get("/api/notes", params={"mark": mark}) as r:
+                return await r.json()
+
+        key, folder = "0123456789abcdef", self.state / "notes"
+        first = await put(key, folder="  工作 \n 上  ")
+        self.assertEqual((first["rev"], first["deleted"]), (1, None))
+        got = await get()
+        self.assertEqual([(n["id"], n["text"], n["folder"]) for n in got["notes"]], [(key, "一", "工作 上")])
+        self.assertEqual(await get(got["mark"]), {"mark": got["mark"]}, "没变就不再给一遍")
+        self.assertEqual((folder.stat().st_mode & 0o777, (folder / f"{key}.json").stat().st_mode & 0o777), (0o700, 0o600))
+        self.assertEqual((await put(key, folder="工作 上"))["rev"], 1, "回话丢了，又存一次同样的")
+        self.assertIn("别的设备", await put(key, 412, text="二"))
+        self.assertIn("别的设备", await put(key, 412, pinned=True, folder="工作 上"))
+        second = await put(key, text="二", rev=1)
+        self.assertEqual((second["rev"], second["was"]), (2, got["mark"]))
+        self.assertNotEqual(second["mark"], got["mark"])
+        self.assertEqual((await put(key, text="二", rev=2, pinned=True))["updated"], second["updated"], "只是置顶，不算改过")
+        async with self.http.delete(f"/api/notes/{key}") as r:
+            self.assertEqual(r.status, 409, "没先删到最近删除里")
+        self.assertTrue((await put(key, text="二", rev=3, deleted=True))["deleted"])
+        for bad in ({"text": 1}, {"folder": None}, {"rev": "0"}, {"deleted": 1}, {"text": "x" * 600_000}, {"text": "\ud800"}):
+            await put("f" * 16, 400, **bad)
+        for name in ("..%2Fprefs", "x", "F" * 16):
+            await put(name, 400)
+        self.assertEqual(len((await get())["notes"]), 1)
+        # 重新读一遍文件：都在，坏的那个跳过，过期的清掉
+        (folder / "bad.json").write_text("{")
+        with redirect_stderr(io.StringIO()):
+            again = notes.Notes(folder)
+            self.assertEqual([n["text"] for n in again.list()], ["二"])
+        old = folder / f"{'a' * 16}.json"
+        old.write_text(json.dumps({**again.notes[key], "deleted": time.time() - notes.KEEP - 5}))
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(len(notes.Notes(folder).list()), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue((folder / "bad.json").exists(), "读不出来的不动它")
+        async with self.http.delete(f"/api/notes/{key}") as r:
+            self.assertEqual(r.status, 204)
+        self.assertEqual((await get())["notes"], [])
 
     async def test_file(self):
         with tempfile.TemporaryDirectory() as top:

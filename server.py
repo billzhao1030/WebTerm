@@ -35,6 +35,7 @@ from urllib.parse import quote, unquote_to_bytes, urlsplit
 from aiohttp import WSMsgType, web
 
 import login
+import notes
 import revive
 import sysmon
 
@@ -60,6 +61,7 @@ ENGINE = web.AppKey("engine", "Engine")
 MONITOR = web.AppKey("monitor", sysmon.Monitor)
 STATE_DIR = web.AppKey("state_dir", Path)
 SOCKETS = web.AppKey("sockets", weakref.WeakSet)
+NOTES = web.AppKey("notes", tuple)  # (notes.Notes, 锁)
 LOGIN = web.AppKey("login", object)  # login.py 里的一种；没开 --lan 就是 None
 
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
@@ -1473,6 +1475,39 @@ def put_saved(name):
     return put
 
 
+async def show_notes(request):
+    board, turn = request.app[NOTES]
+    async with turn:
+        found = await asyncio.to_thread(board.list)
+        same = request.query.get("mark") == board.mark
+        return web.json_response({"mark": board.mark} if same else {"mark": board.mark, "notes": found})
+
+
+async def put_note(request):
+    board, turn = request.app[NOTES]
+    async with turn:
+        was = board.mark
+        try:
+            note = await asyncio.to_thread(board.put, request.match_info["key"], json.loads(await request.read()))
+        except (ValueError, KeyError, TypeError):
+            raise web.HTTPBadRequest(text=say("这条白板存不了，最多 512 KB", "This note cannot be saved. The limit is 512 KB"))
+        except notes.Stale:
+            raise web.HTTPPreconditionFailed(text=say("这条白板在别的设备上改过了", "This note was changed on another device"))
+        except OSError as e:
+            raise web.HTTPConflict(text=why(e))
+        return web.json_response({**{key: note[key] for key in ("rev", "updated", "deleted")}, "was": was, "mark": board.mark})
+
+
+async def remove_note(request):
+    board, turn = request.app[NOTES]
+    async with turn:
+        try:
+            await asyncio.to_thread(board.remove, request.match_info["key"])
+        except ValueError:
+            raise web.HTTPConflict(text=say("要先删到「最近删除」里", "Delete it first, then remove it for good"))
+    return web.Response(status=204)
+
+
 async def show_monitor(request):
     try:
         since = float(request.query.get("since", 0))
@@ -1502,6 +1537,7 @@ def make_app(own_socket, outside_socket, state_dir, gate=None):
     app[ENGINE] = Engine(own_socket, outside_socket, state_dir)
     app[STATE_DIR] = state_dir
     app[LOGIN] = gate
+    app[NOTES] = notes.Notes(state_dir / "notes"), asyncio.Lock()
     app[SOCKETS] = weakref.WeakSet()
     app.cleanup_ctx.append(app[ENGINE].watch)
     app[MONITOR] = sysmon.Monitor()
@@ -1529,6 +1565,9 @@ def make_app(own_socket, outside_socket, state_dir, gate=None):
     app.router.add_post("/api/restore", restore_path)
     app.router.add_put("/api/order", arrange_sessions)
     app.router.add_post("/api/search", search)
+    app.router.add_get("/api/notes", show_notes)
+    app.router.add_put("/api/notes/{key}", put_note)
+    app.router.add_delete("/api/notes/{key}", remove_note)
     app.router.add_get("/api/monitor", show_monitor)
     app.router.add_get("/api/load", show_load)
     for name in ("layout", "prefs", "snippets"):  # 布局；公用的设置；常用命令

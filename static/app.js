@@ -11,8 +11,9 @@ function createTab() {
     init({ title: text, api: panelApi }) {
       title.textContent = text;
       const { component } = panelApi;
-      if (component !== 'monitor') title.title = t`双击改名`;
-      close.title = component === 'monitor' ? t`关闭` : component === 'term' ? t`关闭标签（这是你自己 tmux 里的，会继续跑）` : t`关闭并结束这个终端`;
+      const page = component === 'monitor' || component === 'notes';
+      if (!page) title.title = t`双击改名`;
+      close.title = page ? t`关闭` : component === 'term' ? t`关闭标签（这是你自己 tmux 里的，会继续跑）` : t`关闭并结束这个终端`;
       close.onclick = (event) => { event.stopPropagation(); closeTab(panelApi.id); };
       title.ondblclick = () => renameInline(title, dock.getPanel(panelApi.id).view.content.name);
       panelApi.onDidTitleChange(({ title: next }) => { if (!title.renaming) title.textContent = next; });
@@ -33,7 +34,8 @@ function createGroupActions(group) {
   };
 }
 
-const VIEWS = { cards: CardView, term: TermView, monitor: MonitorView };
+const VIEWS = { cards: CardView, term: TermView, monitor: MonitorView, notes: NotesView };
+const isPage = (address) => address === MONITOR || address === NOTES; // 不是终端
 const dockTheme = () => window['dockview-core'][theme().dock];
 let dock = createDock();
 window.webterm.dock = () => dock;
@@ -57,7 +59,7 @@ function createDock() {
   });
   created.onDidAddPanel(renderSide);
   created.onDidRemovePanel(renderSide);
-  created.onDidActivePanelChange(() => { showOne(); readNews(); renderSide(); });
+  created.onDidActivePanelChange(() => { if (activeView()?.term) lastTerm = activeView(); showOne(); readNews(); renderSide(); });
   // 从侧栏拖进来的终端，放哪边就停哪边
   created.onUnhandledDragOver((event) => { if (dragged) event.accept(); });
   created.onDidDrop(({ position, group }) => { if (dragged) placeSession(dragged, position, group); });
@@ -105,7 +107,7 @@ function placeSession(address, position, group) {
 
 async function createSession(position) {
   const near = position?.referenceGroup?.activePanel ?? dock.activePanel;
-  const cwd = { here: near?.view.content.cwd, custom: prefs.startPath }[prefs.start];
+  const cwd = { here: near?.view.content.cwd ?? termInUse()?.cwd, custom: prefs.startPath }[prefs.start];
   try {
     openSession((await api('POST', '/api/sessions', { cwd })).name, position, { cwd: prefs.start === 'here' ? cwd : undefined });
   } catch (error) {
@@ -163,7 +165,7 @@ async function closeTab(id) {
   const panel = dock.getPanel(id);
   if (!panel) return;
   const { name: address, state } = panel.view.content;
-  if (address === MONITOR || !isOwn(address) || state === 'missing') return panel.api.close();
+  if (isPage(address) || !isOwn(address) || state === 'missing') return panel.api.close();
   await refreshSessions();
   const session = sessions.find((s) => s.name === address);
   if (session && !SHELLS.has(session.command)) {
@@ -394,13 +396,16 @@ function renderSide() {
       nodes.push(row);
     });
     if (nodes.length !== sideList.children.length || nodes.some((node, i) => node !== sideList.children[i])) sideList.replaceChildren(...nodes);
+    const active = dock.activePanel?.view.content;
     $('#new').title = `${t`新建终端`} ${chordLabel(keyFor('new'))}`;
     $('#new kbd').textContent = chordLabel(keyFor('new'));
+    $('#notes-btn').title = `${t`白板：先写好，再填进终端`} ${chordLabel(keyFor('notes'))}`;
+    $('#new-note').title = `${t`新建白板`} ${chordLabel(keyFor('newNote'))}`;
+    $('#board').classList.toggle('active', active?.name === NOTES);
     $('#settings-btn').title = `${t`设置`} ${chordLabel(keyFor('settings'))}`;
     $('#files-btn').title = `${t`看文件夹里有什么`} ${chordLabel(keyFor('files'))}`;
     $('#side-btn').title = `${prefs.rail ? t`展开侧栏` : t`收起侧栏`} ${chordLabel(keyFor('side'))}`;
     for (const view of views()) if (view.panel && view.panel.title !== view.tabTitle) view.panel.setTitle(view.tabTitle); // 编号跟着别的终端变
-    const active = dock.activePanel?.view.content;
     const unread = sessions.filter(newsOf).length;
     document.title = [unread && `(${unread})`, active ? `${active.label} — WebTerm` : 'WebTerm'].filter(Boolean).join(' ');
     renderBar(unread);
@@ -514,7 +519,7 @@ async function closeSession(address) {
 
 // 在原地变成输入框。回车或点别处保存，Esc 放弃。名字就是 tmux 会话的名字；自己的终端清空就回到自动的名字
 function renameInline(node, address) {
-  if (node.renaming || address === MONITOR) return;
+  if (node.renaming || isPage(address)) return;
   const view = panelsByName.get(address);
   const bare = bareName(address);
   const before = view?.title || sessions.find((s) => s.name === address)?.title || (isOwn(address) && isAuto(bare) ? '' : bare);
@@ -609,6 +614,8 @@ const ACTIONS = {
     const { left, bottom } = (dock.activeGroup?.element.querySelector('.star') ?? $('#dock')).getBoundingClientRect();
     openSnippets(left, bottom + 4);
   },
+  notes: () => toggleNotes(),
+  newNote: () => openNotes(true),
   monitor: () => openMonitor(),
   files: () => { setFiles(!prefs.files); if (prefs.files) tree.querySelector('.here, [role=treeitem]')?.focus(); else focusActive(); },
   raw: () => dock.activePanel?.view.content.toggleRaw?.(),
@@ -619,6 +626,11 @@ const ACTIONS = {
 };
 
 $('#new span').textContent = t`新建终端`;
+$('#notes-btn span').textContent = t`白板`;
+$('#notes-btn').prepend(icon('note'));
+$('#new-note').append(icon('plus'));
+$('#notes-btn').onclick = () => { setDrawer(false); openNotes(); };
+$('#new-note').onclick = () => { setDrawer(false); openNotes(true); };
 $('#arrange-btn span').textContent = t`排列`;
 $('#files-btn span').textContent = t`文件`;
 $('#settings-btn span').textContent = t`设置`;
@@ -639,7 +651,7 @@ document.addEventListener('pointerdown', ({ target }) => {
   if (!target.closest('#row-menu')) closeRowMenu();
 }, true);
 // 点标签栏、分隔条之后，键盘还是该打进当前终端
-$('#dock').addEventListener('click', ({ target }) => { if (!target.closest('.term, .monitor, input')) focusActive(); });
+$('#dock').addEventListener('click', ({ target }) => { if (!target.closest('.term, .monitor, .notes, input')) focusActive(); });
 
 const nudgeAll = () => views().forEach((view) => view.nudge());
 window.addEventListener('online', nudgeAll);

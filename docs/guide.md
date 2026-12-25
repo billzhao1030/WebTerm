@@ -138,6 +138,16 @@ Right-click a file or folder in the Files panel, or click its ⋯. The button at
 
 Drop files on a terminal to put them in its current directory, with the path filled in for you, or drop them on a folder in the Files panel. The upload button in that panel does the same without dragging. Existing files are never overwritten: a second `a.txt` becomes `a (1).txt`. Pack folders into one file first.
 
+### Notes
+
+Click Notes in the sidebar or press Alt+J, and press it again to go back to the terminal. The + beside it, or Alt+Shift+J, starts a new note. Notes open in a panel, like a terminal, so you can drag them to any side.
+
+- **Write.** Plain text, and the first line is the title. Notes are saved on the server as you type and shared by all devices. If one cannot be saved, a red line at the top says so, and it is saved once the connection is back.
+- **Send to a terminal.** Use the button at the bottom, or Ctrl+Enter (⌘+Enter on a Mac). It sends the line under the cursor, or the selection if there is one, to the terminal you used last. The button shows its name. Nothing runs until you press Enter. If a program such as Claude Code is running there, it receives the text as if you had pasted it.
+- **Organize.** Right-click a note in the list to pin it, move it to a folder, copy it or delete it. Click “All notes” above the list to switch, create or rename folders. Search covers every folder.
+- **Deleted notes** stay in Recently deleted for 30 days, where you can restore them or delete them for good.
+- If two devices change the same note at the same time, both versions are kept. A note can hold up to 512 KB.
+
 ### Keeping an eye on things
 
 #### Notices
@@ -214,6 +224,7 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 ## What is stored
 
 - Programs stay alive in a private tmux (`tmux -L webterm`, configured in `engine.conf`) that is separate from your own. Restarting the web service must not end your programs, and tmux already does that reliably, so this layer is not reinvented.
+- Notes are in `state/notes/`, one JSON file each. Only you can read them, but they are not encrypted, so do not keep passwords there.
 - Recordings are in `state/log/`, readable only by you, about 6 MB per terminal at most, and deleted after the terminal ends. They contain the full output of your commands.
 - Commands are written to `~/.bash_history` right away, so ↑ finds them in every terminal. Commands that start with a space are not recorded.
 

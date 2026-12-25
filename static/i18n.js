@@ -133,6 +133,16 @@ const EN = {
   // 重启以后
   '电脑重启，中断了': 'Interrupted by a restart', '电脑重启过，上面是之前的': 'The computer restarted. Everything above is from before.', '重启前在跑 {}': 'Was running {}',
 
+  // 白板
+  '白板': 'Notes', '新白板': 'New note', '新建白板': 'New note', '打开白板，再按回到终端': 'Open notes, press again for the terminal', '白板：先写好，再填进终端': 'Notes: write it here first, then send it to a terminal',
+  '搜索白板': 'Search notes', '白板列表': 'All notes', '全部白板': 'All notes', '最近删除': 'Recently deleted', '还没有白板': 'No notes yet', '这里是空的。删掉的会在这里留 30 天。': 'Nothing here. Deleted notes stay for 30 days.',
+  '先在这里写好，再填进终端': 'Write it here first, then send it to a terminal', '把这一行填进「{}」': 'Send this line to “{}”', '把选中的填进「{}」': 'Send the selection to “{}”', '先开一个终端': 'Open a terminal first',
+  '只是填进去，回车才运行。{} + 回车也行': 'It is only filled in and runs when you press Enter. {} + Enter does the same', '这一行是空的': 'This line is empty',
+  '置顶': 'Pin', '取消置顶': 'Unpin', '移到文件夹': 'Move to folder', '移到文件夹…': 'Move to folder…', '新文件夹…': 'New folder…', '文件夹叫什么？': 'Folder name', '好': 'OK', '复制全部': 'Copy all',
+  '从「{}」里拿出来': 'Take out of “{}”', '给「{}」改名…': 'Rename “{}”…', '去掉「{}」，里面的留着': 'Remove “{}” and keep its notes',
+  '恢复': 'Restore', '恢复了': 'Restored', '彻底删除': 'Delete for good', '全部彻底删除…': 'Delete all for good…', '彻底删除「{}」？': 'Delete “{}” for good?', '彻底删除这 {} 条？': 'Delete these {} notes for good?', '删掉以后找不回来。': 'You cannot get it back.',
+  '删掉了，30 天内能在「最近删除」里找到': 'Deleted. It stays in Recently deleted for 30 days', '别的设备也改了这条，两份都留着': 'This note was also changed on another device. Both versions are kept', '还没存上：{}': 'Not saved yet: {}',
+
   // 系统监控
   '系统监控': 'System monitor', '打开系统监控': 'Open system monitor', '侧栏底下显示负载': 'Load at the bottom of the sidebar', 'CPU、内存和显卡用了多少。点它就打开系统监控。': 'CPU, memory and GPU use. Click it to open the system monitor.',
   '{} 天 {} 小时': '{} d {} h', '{} 小时 {} 分钟': '{} h {} min', '开机 {}': 'Up {}', '{} 线程': '{} threads', '10 分钟前': '10 minutes ago', '现在': 'Now',

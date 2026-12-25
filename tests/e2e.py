@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -678,8 +678,8 @@ class Run:
         return f"[...document.querySelectorAll('.tree .node')].find(n=>n.dataset.path==={json.dumps(str(path))})"
 
     def click_node(self, path, act=None):
-        self.p.wait(f"!!{self.node(path)}", f"树里有 {path}")
-        self.p.js(f"document.querySelectorAll('#target').forEach(n=>n.removeAttribute('id'));{self.node(path)}.scrollIntoView({{block:'nearest'}});{self.node(path)}.id='target'")
+        # 找到就当场标上：刚换了终端的话，树马上会整个换掉
+        self.p.wait(f"(n=>{{if(!n)return false;document.querySelectorAll('#target').forEach(o=>o.removeAttribute('id'));n.scrollIntoView({{block:'nearest'}});n.id='target';return true}})({self.node(path)})", f"树里有 {path}")
         x, y, w, h = self.p.rect("#target")
         if not act:
             self.p.mouse("mousePressed", x + w * 0.4, y + h / 2, button="left", buttons=1, clickCount=1)
@@ -960,7 +960,7 @@ class Run:
     def t26_news(self):
         """跑完了、停下来等你了：侧栏标出来；不在看的时候弹通知。"""
         self.p.cdp("Page.addScriptToEvaluateOnNewDocument", source="""
-          window.notes=[]; window.Notification=class{static permission='granted'; constructor(title,o){notes.push(title+'|'+o.body);this.title=title;window.lastNote=this} close(){}};
+          window.popped=[]; window.Notification=class{static permission='granted'; constructor(title,o){popped.push(title+'|'+o.body);this.title=title;window.lastNote=this} close(){}};
           window.away=false; const real=document.hasFocus.bind(document); document.hasFocus=()=>!window.away&&real();""")
         time.sleep(0.7)  # 等布局存好
         self.p.cdp("Page.navigate", url=f"http://127.0.0.1:{self.port}/")  # 127.0.0.1 算安全的网址，才有通知
@@ -974,11 +974,11 @@ class Run:
         self.p.wait(f"{side(self.a)}?.classList.contains('unread')", "跑完了，侧栏标出来", timeout=25)
         assert "跑完了 · 1" in self.p.js(f"{side(self.a)}.innerText"), self.p.js(f"{side(self.a)}.innerText")
         assert "跑完了" in self.p.js("document.querySelector('#toast').innerText"), "正开着网页就用提示条"
-        assert self.p.js("document.title").startswith("(1) ") and self.p.js("notes") == []
+        assert self.p.js("document.title").startswith("(1) ") and self.p.js("popped") == []
         self.shot("news")
         self.p.js("away=true")
-        self.p.wait(f"{side('tmux:聊天')}?.classList.contains('unread')&&notes.length===1", "停下来等你，人不在就弹通知", timeout=25)
-        assert self.p.js("notes") == ["聊天|claude 停下来了，在等你"], self.p.js("notes")
+        self.p.wait(f"{side('tmux:聊天')}?.classList.contains('unread')&&popped.length===1", "停下来等你，人不在就弹通知", timeout=25)
+        assert self.p.js("popped") == ["聊天|claude 停下来了，在等你"], self.p.js("popped")
         self.p.js("away=false")
         self.p.click(f'#sessions [data-session="{self.a}"]')
         self.p.wait(f"!{side(self.a)}.classList.contains('unread')", "看过就不标了")
@@ -1386,6 +1386,146 @@ class Run:
             srv.terminate()
             srv.wait(8)
             tmux("kill-server", sock=SOCK + "-login")
+
+    def t40_notes(self):
+        """写、填进终端、整理、删了又找回来。"""
+        name = self.p.js("dock.activePanel.view.content.name")
+        self.ready(name)
+        self.p.js("window.said=[];const real=toast;toast=(m,...r)=>{said.push(m);real(m,...r)};true")
+        folder = self.tmp / "state/notes"
+        saved = lambda: [json.loads(f.read_text()) for f in folder.glob("*.json")]
+        def until(ok, why):
+            end = time.time() + 6
+            while not ok():
+                assert time.time() < end, f"{why}：{saved()}"
+                time.sleep(0.1)
+        titles = "[...document.querySelectorAll('.notes .note b')].map(b=>b.textContent).join('|')"
+        self.p.click("#new-note")
+        self.p.wait("dock.groups.length===2&&document.activeElement.matches('.notes textarea')", "停在终端右边，能直接打字")
+        assert not folder.exists(), "还没写字就存了"
+        self.p.text("部署")
+        self.p.key("Enter")
+        self.p.text("echo 一号")
+        self.p.key("Enter")
+        self.p.text("echo 二号")
+        until(lambda: [n["text"] for n in saved()] == ["部署\necho 一号\necho 二号"], "没存上")
+        assert self.p.js(titles) == "部署"
+        self.shot("notes")
+        # 光标在哪一行就填哪一行，不会自己跑
+        cards = self.p.js(f"{view(name)}.cards.length")
+        self.p.click(".notes .fill")
+        self.p.wait(f"{view(name)}.composer.input.value==='echo 二号'&&document.activeElement==={view(name)}.composer.input", "填进去")
+        time.sleep(0.3)
+        assert self.p.js(f"{view(name)}.cards.length") == cards, "自己跑起来了"
+        self.p.key("Enter")
+        self.p.wait(f"{last(name)}?.innerText.includes('二号')&&{last(name)}.dataset.state==='ok'", "回车才跑")
+        self.p.key("j", 1)
+        self.p.wait("document.activeElement.matches('.notes textarea')", "Alt+J 回到白板")
+        self.p.js("(i=>i.setSelectionRange(3,i.value.length))(notesView.input);true")
+        self.p.wait("document.querySelector('.fill').textContent.startsWith('把选中的填进')", "说清楚填什么")
+        self.p.key("Enter", 2)
+        self.p.wait(f"{view(name)}.composer.input.value==='echo 一号\\necho 二号'", "选中的几行")
+        self.p.js(f"{view(name)}.composer.set('');true")
+        # 有程序在跑，就像粘贴一样给它
+        self.p.js(f"{view(name)}.run('cat');true")
+        self.p.wait(f"{view(name)}.mode==='stream'", "cat 在跑")
+        self.p.js("openNotes();notesView.input.setSelectionRange(4,4);notesView.fill();true")
+        self.p.wait(f"{last(name)}.innerText.includes('echo 一号')", "给了程序")
+        self.p.js(f"{view(name)}.send('\x03');true")
+        # 多几条：没写字的不留，置顶的在前，搜得到
+        self.p.click("#new-note")
+        self.p.click("#new-note")
+        self.p.wait("notes.size===2", "空白的只有一条")
+        self.p.text("买菜")
+        self.p.wait(f"{titles}==='买菜|部署'", "新的在前")
+        self.p.click(".notes .note:nth-child(2)")
+        self.p.wait("notesView.input.value.startsWith('部署')", "换一条")
+        self.p.click(".notes .tools button")
+        self.p.wait(f"{titles}==='部署|买菜'", "置顶")
+        self.p.js("(q=>{q.value='买';q.oninput()})(notesView.query);true")
+        self.p.wait(f"{titles}==='买菜'", "搜索")
+        self.p.js("(q=>{q.value='';q.oninput()})(notesView.query);true")
+        # 文件夹
+        self.p.js("notesView.showMove(notesView.note,300,200);true")
+        self.p.js("document.querySelector('#row-menu [data-menu=new]').click();true")
+        self.p.text("服务器")
+        self.p.key("Enter")
+        until(lambda: sorted(n["folder"] for n in saved()) == ["", "服务器"], "没移进去")
+        self.p.click(".notes .where")
+        self.p.wait("[...document.querySelectorAll('#row-menu button')].map(b=>b.textContent).join('|')==='全部白板2|服务器1|最近删除0|新文件夹…'", "文件夹菜单")
+        self.shot("notes-folders")
+        self.p.js("document.querySelector('#row-menu [data-menu=folder]').click();true")
+        self.p.wait(f"{titles}==='部署'&&document.querySelector('.notes .where').textContent==='服务器'", "只看这个文件夹")
+        self.p.js("notesView.showFolders(0,0);document.querySelector('#row-menu [data-menu=dissolve]').click();true")
+        self.p.wait(f"{titles}==='部署|买菜'", "去掉文件夹，里面的留着")
+        # 删掉，撤销，再删，从最近删除里恢复，彻底删除
+        self.p.click(".notes .tools button[title=删除]")
+        self.p.wait(f"{titles}==='买菜'&&notesView.input.value==='买菜'", "删掉以后看下一条")
+        self.p.click("#toast button")
+        self.p.wait(f"{titles}==='部署|买菜'&&notesView.input.value.startsWith('部署')", "撤销")
+        self.p.click(".notes .tools button[title=删除]")
+        until(lambda: sum(bool(n["deleted"]) for n in saved()) == 1, "没记下删除")
+        self.p.js("notesView.showFolders(0,0);document.querySelector('#row-menu [data-menu=deleted]').click();true")
+        self.p.wait(f"{titles}==='部署'&&notesView.input.readOnly", "在最近删除里")
+        self.p.js("notesView.restore(notesView.note);true")
+        self.p.wait("document.querySelector('.notes .list').textContent.startsWith('这里是空的')", "恢复")
+        self.p.js("notesView.folder='';notesView.open([...notes.values()].find(n=>n.text==='买菜'));notesView.remove(notesView.note);true")
+        until(lambda: sum(bool(n["deleted"]) for n in saved()) == 1, "没记下删除")
+        self.p.js("notesView.purge([...notes.values()].filter(n=>n.deleted));true")
+        self.p.wait("!!document.querySelector('dialog.ask')", "先问")
+        self.p.click("dialog.ask button[value=end]")
+        until(lambda: [n["text"][:2] for n in saved()] == ["部署"], "没彻底删掉")
+        # 关掉标签不问、不结束什么；搜索键去的是白板自己的搜索
+        self.p.js("openNotes();ACTIONS.find();true")
+        self.p.wait("document.activeElement===notesView.query", "搜索键")
+        self.p.js("closeTab('notes');true")
+        self.p.wait("!notesView&&dock.panels.length===1&&!document.querySelector('dialog[open]')", "关掉")
+        self.p.key("j", 1)
+        self.p.wait("notesView?.input.value.startsWith('部署')&&document.activeElement===notesView.input", "再打开，还在，能接着写")
+
+    def t41_notes_shared(self):
+        """两台设备改同一条，网断了，刷新，窄的时候。"""
+        self.p.js("notesView||openNotes();true")
+        self.p.wait("!!notesView?.note?.rev&&!notesView.note.dirty", "有一条存好的")
+        there = """(async change=>{const {notes:l}=await(await fetch('/api/notes')).json();const n=l.find(n=>n.id===notesView.note.id);
+            const r=await fetch('/api/notes/'+n.id,{method:'PUT',body:JSON.stringify({...n,deleted:!!n.deleted,text:change(n.text)})});return r.status})"""
+        assert self.p.js(there + "(t=>'别处写的')") == 200
+        self.p.js("notesView.load();true")
+        self.p.wait("notesView.input.value==='别处写的'&&notes.size===1", "跟上别的设备")
+        assert self.p.js(there + "(t=>t+'，又改')") == 200
+        self.p.js("openNotes();true")
+        self.p.wait("document.activeElement===notesView.input", "能打字")
+        self.p.text("我写的")
+        self.p.wait("notes.size===2&&[...notes.values()].every(n=>!n.dirty&&!n.saving)&&notesView.input.value.includes('我写的')", "两份都在")
+        got = json.loads(self.p.js("fetch('/api/notes').then(r=>r.text())"))["notes"]
+        assert len(got) == 2 and "别处写的，又改" in [n["text"] for n in got] and any("我写的" in n["text"] for n in got), got
+        # 断线：说一声，连上以后自己补存
+        self.p.js("window.realFetch=fetch;window.fetch=()=>Promise.reject(new Error('断了'));true")
+        self.p.text("断线时写的")
+        self.p.wait("document.querySelector('.notes .about.failed')?.textContent.startsWith('还没存上')", "说没存上")
+        self.p.js("window.fetch=realFetch;true")
+        self.p.wait("!notesView.note.dirty&&!document.querySelector('.notes .about.failed')", "补存", 9)
+        text = self.p.js("notesView.input.value")
+        assert "断线时写的" in text
+        # 刚打完就刷新，不丢，还停在这一条
+        self.p.text("最后几个字")
+        time.sleep(0.05)
+        self.p.js("saveTimer??=setTimeout(saveLayout,400);true")
+        time.sleep(0.5)
+        self.p.text("！")
+        self.open()
+        self.p.wait("notesView?.input.value.includes('最后几个字！')", "刷新以后还在")
+        # 窄的时候一次看一个
+        self.p.js("dock.getPanel('notes').group.api.setSize({width:360});true")
+        shown = "['.side','.page'].filter(s=>document.querySelector('.notes '+s).checkVisibility()).join()"
+        self.p.wait(f"{shown}==='.page'", "接着看刚才那条")
+        self.p.click(".notes .back")
+        self.p.wait(f"{shown}==='.side'", "只看列表")
+        self.p.click(".notes .note")
+        self.p.wait(f"{shown}==='.page'", "点开看正文")
+        self.shot("notes-narrow")
+        self.p.click(".notes .back")
+        self.p.wait(f"{shown}==='.side'", "回到列表")
 
     def t32_more_settings(self):
         name = self.p.js("dock.activePanel.view.content.name")

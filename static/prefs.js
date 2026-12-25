@@ -91,6 +91,8 @@ const KEYS = {
   find: { label: t`搜索输出`, key: 'Ctrl+Shift+KeyF' },
   files: { label: t`打开或关掉文件栏`, key: 'Alt+KeyE' },
   snippets: { label: t`常用命令`, key: 'Alt+KeyK' },
+  notes: { label: t`打开白板，再按回到终端`, key: 'Alt+KeyJ' },
+  newNote: { label: t`新建白板`, key: 'Alt+Shift+KeyJ' },
   monitor: { label: t`打开系统监控`, key: '' },
   raw: { label: t`卡片和原样显示切换`, key: '' },
   clear: { label: t`清屏`, key: '' },

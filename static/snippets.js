@@ -22,13 +22,21 @@ async function addSnippet(command) {
   toast(t`存进常用命令了`, { button: t`起个名字`, onClick: () => openSettings('snippets'), ms: 5000 });
 }
 
+// 正在用的终端。眼前是白板或监控，就是刚才用的那个
+let lastTerm = null;
+const termInUse = () => [activeView(), lastTerm, ...views()].find((view) => view?.term && views().includes(view));
+
+function fillTerminal(view, text) {
+  if (view.mode !== 'idle') view.term.paste(text); // 你自己的 tmux，或者正在跑的程序
+  else if (view.composer.input.value.trim()) view.composer.insert(text);
+  else view.composer.set(text);
+  view.focus();
+}
+
 function useSnippet(command) {
   const view = activeView();
   if (!view?.term) return toast(t`先点一个终端`);
-  if (view.mode !== 'idle') view.term.paste(command); // 你自己的 tmux，或者正在跑的程序
-  else if (view.composer.input.value.trim()) view.composer.insert(command);
-  else view.composer.set(command);
-  focusActive();
+  fillTerminal(view, command);
 }
 
 async function openSnippets(x, y) {

@@ -7,6 +7,7 @@ const finder = {
   view: null, matches: [], at: 0, last: 'older',
 
   open(view = activeView()) {
+    if (view?.find) return view.find(); // 白板有自己的搜索
     if (!view || view.state !== 'open') return;
     if (this.view !== view) this.close();
     this.view = view;

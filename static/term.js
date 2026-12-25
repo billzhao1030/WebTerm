@@ -13,6 +13,11 @@ function el(tag, props = {}, ...children) {
 
 const ICONS = {
   star: 'M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z',
+  trash: 'M3 4.5h10M6.2 4.5v-2h3.6v2M4.3 4.5l.6 9h6.2l.6-9M6.8 7v4M9.2 7v4',
+  copy: 'M6 5.5h7.5v8H6zM10 5.5v-3H2.5v8H6',
+  note: 'M12.8 8.5v4.7H2.8V3.2h4.7M6.3 9.7l.5-2.2 5.3-5.3 1.7 1.7-5.3 5.3z',
+  pin: 'M5.6 2.5h4.8l-.6 4 2 2.2H4.2l2-2.2zM8 8.7v4.8',
+  back: 'M10 3.5L5.5 8l4.5 4.5',
   up: 'M8 13V3M4 7l4-4 4 4',
   pulse: 'M1.5 8.5h3l2-5.5 3 10 2-4.5h3',
   plus: 'M8 3v10M3 8h10',
@@ -165,7 +170,7 @@ const INPUT_CHUNK = 64 * 1024; // 一帧太大的话，慢网络上传期间心�
 const CONNECT_TIMEOUT = 10000;
 
 // 正在改名或者开着对话框时，别把焦点抢回终端
-const typingElsewhere = () => Boolean(document.querySelector('dialog[open], input.rename, .find input:focus'));
+const typingElsewhere = () => Boolean(document.querySelector('dialog[open], input.rename, .find input:focus, .notes input:focus'));
 
 // 原样显示一个终端：画面全由 xterm 画。用户自己 tmux 里的会话用它；CardView 在它上面加卡片。
 class TermView {

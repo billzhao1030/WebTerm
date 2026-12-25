@@ -18,12 +18,16 @@ TEXT = {
         demo="/tmp/demo", names=("Training", "Web API", "Data sync"), files=("data/test.csv", "data/train.csv", "notes/week-1.md"),
         prepare="train  48,000 images\\ntest    9,000 images", epoch="epoch", missing="No checkpoint named best.pt in results/",
         tests=("returns the prediction", "rejects a file that is too large", "answers within 50 ms"), passed="3 passed", listening="Listening on port 9000",
-        commits=("Load data in parallel", "Add the evaluation script", "Tune the learning rate"), added="    warmup = 500  # steps\n"),
+        commits=("Load data in parallel", "Add the evaluation script", "Tune the learning rate"), added="    warmup = 500  # steps\n",
+        board=(("", False, "Meeting on Friday\n\nAsk about the new GPU server\nBring the loss curves"), ("Server", False, "Move the API to port 9100\n\ngit pull\npython3 serve.py --port 9100"), ("", False, "Papers to read\n\nRotary embeddings\nWarmup and batch size"),
+               ("Training", True, "Next run\n\nWarm up for 500 steps, then compare with the last run.\n\npython3 train.py --warmup 500\npython3 evaluate.py --split test\n\nIf accuracy passes 95%, copy the checkpoint:\n\ncp results/best.pt models/v2.pt")), send="python3 train.py --w"),
     "zh": dict(
         demo="/tmp/demo-zh", names=("训练", "接口服务", "同步数据"), files=("data/测试集.csv", "data/训练集.csv", "notes/第1周.md"),
         prepare="训练集  48,000 张\\n测试集   9,000 张", epoch="第", missing="results/ 里没有 best.pt",
         tests=("能返回预测结果", "文件太大会拒绝", "50 毫秒内回答"), passed="3 项通过", listening="已在 9000 端口等待连接",
-        commits=("并行读取数据", "加上评测脚本", "调整学习率"), added="    warmup = 500  # 步\n"),
+        commits=("并行读取数据", "加上评测脚本", "调整学习率"), added="    warmup = 500  # 步\n",
+        board=(("", False, "周五组会\n\n问一下新的显卡服务器\n带上 loss 曲线"), ("服务器", False, "接口换到 9100 端口\n\ngit pull\npython3 serve.py --port 9100"), ("", False, "要读的论文\n\n旋转位置编码\n预热和批大小"),
+               ("训练", True, "下一次训练\n\n先预热 500 步，再和上次比。\n\npython3 train.py --warmup 500\npython3 evaluate.py --split test\n\n准确率过了 95% 就留下来：\n\ncp results/best.pt models/v2.pt")), send="python3 train.py --w"),
 }
 TRAIN = '''import math
 import time
@@ -155,6 +159,16 @@ time.sleep(600)
         p.js(f"{e2e.view(a)}.panel.group.api.setSize({{width:440}});true")
         shot("monitor")
         p.js(f"panelOf(MONITOR).api.close();{e2e.view(a)}.panel.group.api.setSize({{width:560}});true")
+
+        # 白板
+        p.js(f"{json.dumps(say['board'])}.forEach(([folder,pinned,text],i)=>{{const n=addNote(text,folder);n.pinned=pinned;saveNote(n)}});true")
+        p.wait("notes.size===4&&[...notes.values()].every(n=>n.rev&&!n.saving)", "白板存好")
+        p.js(f"{e2e.view(b)}.panel.setActive();openNotes();true")
+        p.wait("!!notesView?.note", "白板打开")
+        p.js(f"(at=>notesView.input.setSelectionRange(at,at))(notesView.input.value.indexOf({json.dumps(say['send'])}));{e2e.view(a)}.panel.group.api.setSize({{width:370}});{e2e.view(b)}.panel.group.api.setSize({{width:400}});true")
+        shot("notes")
+        p.js("panelOf(NOTES).api.close();true")
+        time.sleep(0.6)
 
         # 深色，常用命令
         size(1360, 720)
