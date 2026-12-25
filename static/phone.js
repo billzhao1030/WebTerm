@@ -28,6 +28,7 @@ bar.append(barButton('menu', t`终端列表`, () => setDrawer(true)), barTitle,
 function renderBar(unread) {
   barTitle.textContent = activeView()?.label ?? 'WebTerm';
   bar.classList.toggle('unread', unread > 0);
+  keys.hidden = !activeView()?.term;
 }
 
 // ---------- 键盘上没有的键 ----------
@@ -40,7 +41,7 @@ for (const [label, code, name] of KEY_ROW) {
   button.onpointerdown = (event) => event.preventDefault(); // 焦点不动，屏幕上的键盘才不会收起来
   button.onclick = () => {
     const view = activeView();
-    if (!view) return;
+    if (!view?.term) return;
     if (!code) return setCtrl(!ctrlNext);
     // 在输入框里：↑ ↓ 翻历史、Tab 补全，和真键盘一样
     if (view.mode === 'idle') {

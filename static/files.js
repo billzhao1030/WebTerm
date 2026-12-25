@@ -246,6 +246,7 @@ function enter(path) {
 }
 
 function insert(paths, view = activeView()) {
+  if (!view?.term) return;
   const text = [paths].flat().map((path) => pathFor(path, cwdOf(view))).join(' ');
   if (view.mode === 'idle') view.composer.insert(text);
   else view.term.paste(`${text} `); // 正在跑的程序，比如 Claude Code，像粘贴一样给它

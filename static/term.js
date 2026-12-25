@@ -12,6 +12,7 @@ function el(tag, props = {}, ...children) {
 }
 
 const ICONS = {
+  pulse: 'M1.5 8.5h3l2-5.5 3 10 2-4.5h3',
   plus: 'M8 3v10M3 8h10',
   panels: 'M2.5 3h11v10h-11zM8 3v10M8 8h5.5',
   gear: 'M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3',

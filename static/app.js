@@ -3,14 +3,16 @@
 // ---------- 分屏 ----------
 
 function createTab() {
-  const title = el('span', { title: t`双击改名` });
+  const title = el('span');
   const close = el('button', {}, icon('close'));
   close.onpointerdown = (event) => event.preventDefault(); // 不然会被当成开始拖标签
   return {
     element: el('div', { className: 'tab' }, title, close),
     init({ title: text, api: panelApi }) {
       title.textContent = text;
-      close.title = panelApi.component === 'term' ? t`关闭标签（这是你自己 tmux 里的，会继续跑）` : t`关闭并结束这个终端`;
+      const { component } = panelApi;
+      if (component !== 'monitor') title.title = t`双击改名`;
+      close.title = component === 'monitor' ? t`关闭` : component === 'term' ? t`关闭标签（这是你自己 tmux 里的，会继续跑）` : t`关闭并结束这个终端`;
       close.onclick = (event) => { event.stopPropagation(); closeTab(panelApi.id); };
       title.ondblclick = () => renameInline(title, dock.getPanel(panelApi.id).view.content.name);
       panelApi.onDidTitleChange(({ title: next }) => { if (!title.renaming) title.textContent = next; });
@@ -30,7 +32,7 @@ function createGroupActions(group) {
   };
 }
 
-const VIEWS = { cards: CardView, term: TermView };
+const VIEWS = { cards: CardView, term: TermView, monitor: MonitorView };
 const dockTheme = () => window['dockview-core'][theme().dock];
 let dock = createDock();
 window.webterm.dock = () => dock;
@@ -160,7 +162,7 @@ async function closeTab(id) {
   const panel = dock.getPanel(id);
   if (!panel) return;
   const { name: address, state } = panel.view.content;
-  if (!isOwn(address) || state === 'missing') return panel.api.close();
+  if (address === MONITOR || !isOwn(address) || state === 'missing') return panel.api.close();
   await refreshSessions();
   const session = sessions.find((s) => s.name === address);
   if (session && !SHELLS.has(session.command)) {
@@ -510,7 +512,7 @@ async function closeSession(address) {
 
 // 在原地变成输入框。回车或点别处保存，Esc 放弃。名字就是 tmux 会话的名字；自己的终端清空就回到自动的名字
 function renameInline(node, address) {
-  if (node.renaming) return;
+  if (node.renaming || address === MONITOR) return;
   const view = panelsByName.get(address);
   const bare = bareName(address);
   const before = view?.title || sessions.find((s) => s.name === address)?.title || (isOwn(address) && isAuto(bare) ? '' : bare);
@@ -601,6 +603,7 @@ const ACTIONS = {
   tabs: () => arrange(ARRANGE.tabs),
   side: () => setRail(!prefs.rail),
   find: () => finder.open(),
+  monitor: () => openMonitor(),
   files: () => { setFiles(!prefs.files); if (prefs.files) tree.querySelector('.here, [role=treeitem]')?.focus(); else focusActive(); },
   raw: () => dock.activePanel?.view.content.toggleRaw?.(),
   clear: () => { const view = dock.activePanel?.view.content; if (view?.mode === 'idle') view.run('clear'); },
@@ -630,7 +633,7 @@ document.addEventListener('pointerdown', ({ target }) => {
   if (!target.closest('#row-menu')) closeRowMenu();
 }, true);
 // 点标签栏、分隔条之后，键盘还是该打进当前终端
-$('#dock').addEventListener('click', ({ target }) => { if (!target.closest('.term, input')) focusActive(); });
+$('#dock').addEventListener('click', ({ target }) => { if (!target.closest('.term, .monitor, input')) focusActive(); });
 
 const nudgeAll = () => views().forEach((view) => view.nudge());
 window.addEventListener('online', nudgeAll);

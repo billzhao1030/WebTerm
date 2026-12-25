@@ -55,6 +55,7 @@ async function change(key, value) {
   }
   const done = setPrefs({ [key]: value });
   if (!['range', 'color'].includes(ITEMS[key].type)) renderSettings();
+  if (key === 'sideLoad') showGauge();
   if (key === 'sound' && value) ring(); // 先听听是什么声音
   await done;
   settingsDialog.querySelectorAll('.missing-font').forEach((node) => node.replaceWith(fontNote(node.dataset.for)));

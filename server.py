@@ -31,6 +31,8 @@ from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 from aiohttp import WSMsgType, web
 
+import sysmon
+
 ROOT = Path(__file__).resolve().parent
 sys.path.append(str(ROOT.parent / "portboard"))
 try:
@@ -50,6 +52,7 @@ CLOSE_ENDED, CLOSE_DETACHED, CLOSE_MISSING = 4001, 4002, 4004
 
 OUTSIDE = "tmux:"  # 用户自己那份 tmux 里的会话在接口里带这个前缀；tmux 的会话名不能有冒号，不会撞
 ENGINE = web.AppKey("engine", "Engine")
+MONITOR = web.AppKey("monitor", sysmon.Monitor)
 STATE_DIR = web.AppKey("state_dir", Path)
 SOCKETS = web.AppKey("sockets", weakref.WeakSet)
 
@@ -1252,6 +1255,18 @@ def put_saved(name):
     return put
 
 
+async def show_monitor(request):
+    try:
+        since = float(request.query.get("since", 0))
+    except ValueError:
+        raise web.HTTPBadRequest(text=say("since 要是一个时间", "since must be a time"))
+    return web.json_response(await request.app[MONITOR].full(since))
+
+
+async def show_load(request):
+    return web.json_response(await request.app[MONITOR].brief())
+
+
 async def index(request):
     return web.FileResponse(ROOT / "static" / "index.html")
 
@@ -1270,6 +1285,8 @@ def make_app(own_socket, outside_socket, state_dir):
     app[STATE_DIR] = state_dir
     app[SOCKETS] = weakref.WeakSet()
     app.cleanup_ctx.append(app[ENGINE].watch)
+    app[MONITOR] = sysmon.Monitor()
+    app.cleanup_ctx.append(app[MONITOR].keep)
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(close_terminals)
     app.router.add_get("/", index)
@@ -1289,6 +1306,8 @@ def make_app(own_socket, outside_socket, state_dir):
     app.router.add_post("/api/restore", restore_path)
     app.router.add_put("/api/order", arrange_sessions)
     app.router.add_post("/api/search", search)
+    app.router.add_get("/api/monitor", show_monitor)
+    app.router.add_get("/api/load", show_load)
     for name in ("layout", "prefs"):  # 布局；公用的设置
         app.router.add_get(f"/api/{name}", get_saved(name))
         app.router.add_put(f"/api/{name}", put_saved(name))

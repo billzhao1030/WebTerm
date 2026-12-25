@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -1151,6 +1151,67 @@ class Run:
         self.click_node(path)
         self.p.wait("[...document.querySelectorAll('#peek header button')].some(b=>b.textContent==='下载')", "看文件时也能下载")
         self.p.js("closeFile()")
+
+    def t33_monitor(self):
+        self.p.wait("document.querySelectorAll('#gauge .cell').length>=2&&/CPU\\d+%/.test(document.querySelector('#gauge').textContent)", "侧栏底下的小数字")
+        self.p.click("#gauge")
+        self.p.wait("dock.activePanel.id==='monitor'&&/%$/.test(document.querySelector('.monitor [data-stat=cpu] strong')?.textContent)", "监控打开了")
+        self.p.wait("document.querySelectorAll('.monitor table tbody tr').length>=12", "进程表")
+        assert self.p.js("document.title") == "系统监控 — WebTerm"
+        ts = self.p.js("dock.activePanel.view.content.now.ts")
+        self.p.wait(f"dock.activePanel.view.content.now.ts>{ts}+1.5", "自己在刷新")
+        # 按内存排
+        self.p.click(".monitor [data-sort=mb]")
+        assert self.p.js("(v=>{const t=v.now.top;return Math.max(...t.map(p=>p.mb))===t.find(p=>String(p.pid)===v.processes.querySelector('tbody tr td:last-child').textContent).mb})(dock.activePanel.view.content)")
+        # 指着曲线看那一刻的数
+        x, y, w, h = self.p.rect(".monitor [data-stat=cpu] .plot")
+        self.p.mouse("mouseMoved", x + w - 3, y + h / 2)
+        self.p.wait("/%.*\\d\\d:\\d\\d/s.test(document.querySelector('.monitor [data-stat=cpu] .tip:not([hidden])')?.textContent)", "提示")
+        time.sleep(0.3)
+        self.shot("monitor")
+        self.p.mouse("mouseMoved", 5, 5)
+        # 对着它，终端的动作不能出错
+        self.p.js("window.bad=[];window.addEventListener('error',e=>bad.push(e.message));window.addEventListener('unhandledrejection',e=>bad.push(String(e.reason)));true")
+        self.p.js("for(const a of ['rename','find','raw','clear','next'])ACTIONS[a]();openMonitor();insert(['/tmp']);setPrefs({theme:'night'});true")
+        time.sleep(0.5)
+        self.shot("monitor-night")
+        self.p.js("setPrefs({theme:'light'});true")
+        assert self.p.js("bad.join()+document.querySelectorAll('input.rename,.find').length") == "0"
+        # 和终端并排，窄了就收起几列；刷新页面还在
+        self.p.js("ACTIONS.columns();true")
+        self.p.wait("dock.groups.length===2", "并排")
+        time.sleep(1.2)
+        self.shot("monitor-beside")
+        self.open()
+        self.p.wait("!!document.querySelector('.monitor [data-stat=cpu] strong')?.textContent&&webterm.views.size===1", "刷新后还在")
+        # 看不见就不要数据
+        self.p.js("ACTIONS.tabs();dock.panels.find(p=>p.id!=='monitor').api.setActive();true")
+        time.sleep(1.2)
+        ts = self.p.js("dock.getPanel('monitor').view.content.now.ts")
+        time.sleep(2.2)
+        assert self.p.js("dock.getPanel('monitor').view.content.now.ts") == ts, "盖住了还在要"
+        # 关掉它，终端不受影响
+        self.p.js("closeTab('monitor');true")
+        self.p.wait("!dock.getPanel('monitor')&&!document.querySelector('.monitor')", "关掉")
+        assert self.p.js("sessions.length") == 1 and self.p.js("document.querySelector('#toast').hidden")
+
+    def t34_monitor_settings(self):
+        self.p.js("prefs.lang='en';savePrefs();openMonitor();true")
+        time.sleep(0.8)
+        self.open()
+        self.p.wait("/Up .*min|Up .*h/.test(document.querySelector('.monitor header p')?.textContent)", "英文")
+        time.sleep(0.5)
+        text = self.p.js("document.querySelector('.monitor').innerText.replace(/^.*\\/.*$/gm,'')")
+        assert not any("\u4e00" <= c <= "\u9fff" for c in text), text
+        self.shot("monitor-en")
+        self.p.js("setPrefs({sideLoad:false});showGauge();true")
+        self.p.wait("document.querySelector('#gauge').textContent==='System monitor'", "不显示数字，入口还在")
+        self.p.js("setRail(true);true")
+        assert self.p.js("document.querySelector('#gauge .icon').getClientRects().length") == 1
+        self.p.cdp("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+        time.sleep(1)
+        assert self.p.js("document.querySelector('.monitor').scrollWidth<=innerWidth&&document.querySelector('#keys').hidden")
+        self.shot("monitor-phone")
 
     def t32_more_settings(self):
         name = self.p.js("dock.activePanel.view.content.name")

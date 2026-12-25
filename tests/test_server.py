@@ -6,6 +6,7 @@
 import asyncio
 import hashlib
 import io
+import getpass
 import json
 import os
 import re
@@ -597,6 +598,36 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             name = await self.create(cwd=cwd)
             async with self.http.get("/api/sessions") as r:
                 self.assertEqual(next(s["cwd"] for s in await r.json() if s["name"] == name), wanted, cwd)
+
+    async def test_monitor(self):
+        async def get(path, **params):
+            async with self.http.get(path, params=params) as r:
+                return r.status, await r.json() if r.status == 200 else await r.text()
+
+        status, first = await get("/api/monitor")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(first["cores"]), len([line for line in Path("/proc/stat").read_text().splitlines() if re.match(r"cpu\d", line)]))
+        self.assertEqual(round(first["memory"]["total"]), round(int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) / 1024))
+        self.assertEqual(first["disks"][0]["path"], "/")
+        busy = await asyncio.create_subprocess_exec(sys.executable, "-c", "while True: pass")
+        try:
+            await asyncio.sleep(3.2)  # 进程表每 3 秒才重算
+            _, second = await get("/api/monitor", since=first["ts"])
+            row = next(row for row in second["top"] if row["pid"] == busy.pid)
+        finally:
+            busy.kill()
+            await busy.wait()
+        self.assertGreater(row["cpu"], 30)
+        self.assertEqual((row["user"], row["command"]), (getpass.getuser(), f"{sys.executable} -c while True: pass"))
+        self.assertTrue(second["history"] and all(point["ts"] > first["ts"] for point in second["history"]))  # 只给没见过的
+        several = await asyncio.gather(*(get("/api/monitor") for _ in range(5)))
+        self.assertEqual(len({one["ts"] for _, one in several}), 1)  # 几个人同时看，只采一次
+        _, load = await get("/api/load")
+        self.assertEqual(set(load), {"cpu", "mem", "gpu", "vram"})
+        self.assertTrue(0 <= load["cpu"] <= 100 and 0 < load["mem"] <= 100)
+        self.assertEqual((await get("/api/monitor", since="x"))[0], 400)
+        async with self.http.get("/api/monitor", headers={"Host": "evil.example"}) as r:
+            self.assertEqual(r.status, 403)
 
     async def test_order(self):
         """自己排的先后：所有设备一样，改名不变，新开的在最后，记坏了也能用。"""

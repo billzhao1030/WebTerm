@@ -114,6 +114,14 @@ const EN = {
   '下载': 'Download', '打包下载': 'Download as .tar.gz', '下载不了：没有权限，或者已经不在了': 'Cannot download: no permission, or it is no longer there', '正在打包「{}」，边打包边下载': 'Packing “{}” while it downloads',
   '删除「{}」？': 'Delete “{}”?', '会移到系统的回收站。': 'It goes to the system trash.',
 
+  // 系统监控
+  '系统监控': 'System monitor', '打开系统监控': 'Open system monitor', '侧栏底下显示负载': 'Load at the bottom of the sidebar', 'CPU、内存和显卡用了多少。点它就打开系统监控。': 'CPU, memory and GPU use. Click it to open the system monitor.',
+  '{} 天 {} 小时': '{} d {} h', '{} 小时 {} 分钟': '{} h {} min', '开机 {}': 'Up {}', '{} 线程': '{} threads', '10 分钟前': '10 minutes ago', '现在': 'Now',
+  '内存': 'Memory', '显存': 'VRAM', '显存 {}': 'VRAM {}', '风扇 {}%': 'Fan {}%', '每秒刷新': 'Live', '连不上，正在重试': 'Connection lost, retrying',
+  '每个核心': 'Cores', '核心 {}：{}': 'Core {}: {}', '1、5、15 分钟负载 {}': 'Load over 1, 5, 15 min: {}', '内存已用': 'Memory used', '文件缓存': 'File cache', '交换区': 'Swap',
+  '网络': 'Network', '下行': 'Down', '上行': 'Up', '磁盘': 'Disks', '用了 {}（{}），剩 {}': '{} used ({}), {} free',
+  '进程': 'Process', '用户': 'User', '按 CPU': 'By CPU', '按内存': 'By memory', '100% 是占满一个核心': '100% is one full core', '占着显存的进程': 'Using VRAM', '用来': 'For', '计算': 'Compute', '画图': 'Graphics',
+
   // 后来加的设置
   '白天用': 'By day', '晚上用': 'By night', '自己挑': 'Custom', '挑一个颜色': 'Pick a colour',
   '侧栏第二行': 'Second line in the sidebar', '最近的命令': 'Last command', '所在的文件夹': 'Folder',

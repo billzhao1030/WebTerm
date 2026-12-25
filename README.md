@@ -77,13 +77,14 @@ There is no package for phones and tablets. Open the page in a browser and add i
 - **Search**: click the magnifier at the top right of a terminal, or press Ctrl+Shift+F (⌘F in the Mac app). It starts from the newest match; Enter goes to older ones and Shift+Enter to newer ones. In cards it covers folded output too. In your own tmux sessions it uses tmux's own search through the scrollback. Programs that take over the whole screen, such as Claude Code, keep their own history, so only what is on the screen can be found.
 - **Upload**: drop files on a terminal to put them in its current directory, with the path filled in for you, or drop them on a folder in the Files panel. The upload button in that panel does the same without dragging. Existing files are never overwritten: a second `a.txt` becomes `a (1).txt`. Pack folders into one file first.
 - **Notices**: when a command that took over 10 seconds ends, or Claude Code or Codex stops and waits for you, its name in the sidebar gets an orange dot and the page title shows a count. If you are not looking at the page you also get a desktop notification, once you allow it in Settings → Notices. Browsers only permit that on https or localhost addresses. Pressing a key in that terminal clears the notice on every device.
+- **System monitor**: the small numbers at the bottom of the sidebar are CPU, memory, GPU and VRAM use (NVIDIA cards only). Click them to open a panel with ten minutes of history, every core, network, disks, and the processes that use the most CPU, memory or VRAM. It is a panel like any other, so you can put it next to a terminal. It reads the machine every second only while the panel is in view. Otherwise the sidebar numbers update every 15 seconds, and with no page open the server takes one reading a minute.
 - The layout is stored on the server, so another device shows the same thing. Only the page you are using saves it.
 
 ## Settings
 
 Click Settings at the bottom left. Changes apply at once, and each device keeps its own settings.
 
-- **Appearance**: language (English, Chinese, or Match browser), theme (six choices, including one that follows the system with a day and a night theme of your choice), accent colour, density, corner radius, and what the second line of a sidebar entry shows.
+- **Appearance**: language (English, Chinese, or Match browser), theme (six choices, including one that follows the system with a day and a night theme of your choice), accent colour, density, corner radius, what the second line of a sidebar entry shows, and whether the sidebar shows the load.
 - **Fonts**: separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
 - **Terminal**: where new terminals start, when output folds, how long you can undo a close, times on cards, copy on select, and the cursor.
 - **Files**: hidden files, sort order, folders first, and whether to ask before deleting.
@@ -158,7 +159,7 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 
 ```bash
 python3 tests/test_server.py    # server, about 20 seconds
-python3 tests/e2e.py            # the page in headless Chrome, eleven groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/e2e.py            # the page in headless Chrome, twelve groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 
