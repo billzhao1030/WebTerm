@@ -17,18 +17,26 @@ README 里没写的细节都在这里，用到时再查。
 
 ## 从别的电脑进来
 
-能打开这个页面就等于能用你的账号执行任何命令，所以默认只有这台机器自己能连。从外面进来有三条路：
-
-| | 怎么做 | 打开 |
+| | 在服务器上 | 打开 |
 |---|---|---|
-| **SSH**（最省事） | 在自己电脑上 `ssh -N -L 8822:127.0.0.1:8822 你@服务器` | `http://127.0.0.1:8822/` |
-| **Tailscale** | tailscaled 以你自己的账号、用户态方式跑（`--tun=userspace-networking`） | `http://服务器的 100.x 地址:8822/` |
-| **局域网** | `./autostart.sh on --lan`，要有 Port Board 管登录，见下 | `https://服务器 IP:8822/` |
+| **局域网或 Tailscale**（最省事） | `./autostart.sh on --lan` | `https://服务器的任意一个 IP:8822/` |
+| **SSH** | `./autostart.sh on` | 在自己电脑上跑 `ssh -N -L 8822:127.0.0.1:8822 你@服务器`，再打开 `http://127.0.0.1:8822/` |
 
-系统自带的那种 Tailscale（root 跑的）不行：流量不从本用户的回环进来，会被挡掉，请走 SSH。
+### 加了 --lan 以后
 
-`--lan` 的登录和证书由另一个项目 Port Board 提供，要放在旁边的 `../portboard/`，它还没有公开。
-没登录会跳到 `https://<IP>:8866/login`，登录完自动回来。证书是自己签的，浏览器第一次会警告。
+- **地址。** 这台机器的每个 IPv4 地址都能用，Tailscale 的 100.x 也算。`python3 server.py --lan --check` 能再列一遍。浏览器里直接敲 `IP:8822` 就行，会自动转到 https。
+- **密码。** 第一次启动时生成，只显示那一次。每台设备输一次，90 天内不用再输。`python3 server.py --password` 换一个，马上生效，所有设备都要重新登录。
+- **证书。** 是自己签的，浏览器第一次会警告。桌面 App 问一次就记住。
+- **打不开？** 可能被防火墙挡了。用 ufw 的话，运行 `sudo ufw allow 8822/tcp`。
+- **不要密码。** `--login none` 让能连到这个端口的人都进来。同一个 Wi-Fi 里的人都算，所以只用在每台设备你都信得过的网络里。
+
+### 不加 --lan 的 Tailscale
+
+如果 `tailscaled` 以你自己的账号、用户态方式跑（`--tun=userspace-networking`），它的流量就像你自己从本机连进来的。这时不用 `--lan` 也不用密码，直接打开 `http://100.x 地址:8822/`。
+
+### Port Board
+
+如果作者的另一个项目 Port Board 放在旁边的 `../portboard/`，`--lan` 就改用它的登录，不用自己的密码，100.x 那个地址也不开放。它没有公开，你可以不管这一段；加 `--login password` 就不用它。
 
 ## 桌面 App
 
@@ -184,14 +192,14 @@ Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 
 
 每个请求（包括静态文件）都要过三关：
 
-1. **看从哪个地址进来的。** 局域网地址要登录。系统网卡上的 100.x（root 跑的 Tailscale）直接断开，那可能是别人的 tailnet。
+1. **看从哪个地址进来的。** 不加 `--lan` 就只开 127.0.0.1。加了以后，从别的地址进来都要登录，除非你选了 `--login none`。密码输错了，同一个地址要等一秒才能再试。
    127.0.0.1 不用密码，但只认本用户的连接：机器上可能还有别的账号，光绑回环挡不住他们。
    服务从 `/proc/net/tcp` 查出连接另一头属于哪个 uid，不是自己的就拒绝。
    SSH 转发和用户态的 tailscaled 都跑在这个账号下，所以能过。
 2. **Host 头**只能是 IP、`localhost`、不带点的机器名或 `*.ts.net`，防 DNS rebinding。
 3. **WebSocket 和所有会改东西的请求**，Origin 必须和 Host 一致，防别的网页偷偷连过来。
 
-从自己 tailnet 进来没有密码，里面的设备都能进，所以别把这台机器分享给别人的 tailnet，也别对它开 Funnel。
+用户态的 tailscaled 进来没有密码，你 tailnet 里的设备都能进。这时别把这台机器分享给别人的 tailnet，任何时候都别对它开 Funnel。
 
 **别把 8822 加进反向代理，也别用 `ssh -R` 转发出去。** 用自己账号跑的代理在第 1 关看来就是本人。
 
@@ -217,7 +225,7 @@ Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 
 
 ```bash
 python3 tests/test_server.py    # 服务端，约 20 秒
-python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，十四组并行，约 30 秒（要 pip install websocket-client）
+python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，十五组并行，约 30 秒（要 pip install websocket-client）
 cd app && npm ci && npm test    # 桌面 App，没有屏幕的机器上用 node test/app.js --headless
 ```
 

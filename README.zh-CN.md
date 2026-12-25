@@ -103,33 +103,35 @@ WebTerm 把这些放进了一个网页。
 git clone https://github.com/billzhao1030/WebTerm.git
 cd WebTerm
 python3 -m pip install aiohttp
-python3 server.py
-# → http://127.0.0.1:8822/
+./autostart.sh on --lan
 ```
 
-满意了，就装成开机自启的服务：
+它马上启动，以后开机也会自己起来，并告诉你去哪里打开：
 
-```bash
-./autostart.sh on       # off 关掉，status 看状态
+```
+WebTerm 的地址：
+  http://127.0.0.1:8822/   （这台机器自己）
+  https://192.168.1.20:8822/
+  https://100.101.102.103:8822/   (Tailscale)
+
+密码：xxxx-xxxx-xxxx-xxxx
 ```
 
-## 从别的电脑打开
+**在别的电脑上打开其中一个地址，输一次密码，就进去了。** 机器的 IP 和 Tailscale 的 IP 都行。
+证书是自己签的，浏览器第一次会警告，选择继续就好。
 
-能打开这个页面，就能用你的账号执行命令。所以默认只有这台机器自己能连，从哪里进来由你选。
-
-**SSH** 到处都能用。在自己电脑上跑这一行，再打开 `http://127.0.0.1:8822/`：
-
-```bash
-ssh -N -L 8822:127.0.0.1:8822 你@服务器
-```
-
-**Tailscale** 不用转发，前提是 `tailscaled` 以你自己的账号、用户态方式跑。打开 `http://服务器的 100.x 地址:8822/` 就行。
-系统自带的那种 Tailscale 会被有意挡掉，请在它上面走 SSH。
-
-手册里写了[每一种进来的办法](docs/guide.zh-CN.md#从别的电脑进来)和[谁能进来](docs/guide.zh-CN.md#谁能进来)。
+| 你想 | 运行 |
+|---|---|
+| 只在这台机器上试试 | `python3 server.py` |
+| 换成自己的密码 | `python3 server.py --password` |
+| 网络里的人你都信得过，不要密码 | `./autostart.sh on --lan --login none` |
+| 不开放到网络上，只从 SSH 进来 | `./autostart.sh on`，再在自己电脑上跑 `ssh -N -L 8822:127.0.0.1:8822 你@服务器` |
+| 卸掉服务 | `./autostart.sh off` |
 
 > [!WARNING]
-> 别把 WebTerm 放到公开的反向代理、`ssh -R` 或 Tailscale Funnel 后面，那等于把终端交给陌生人。
+> 能进来的人，就能用你的账号执行任何命令。别把 WebTerm 放到公网上；`--login none` 只用在每台设备你都信得过的网络里。
+
+手册里写了[每一种进来的办法](docs/guide.zh-CN.md#从别的电脑进来)和[谁能进来](docs/guide.zh-CN.md#谁能进来)。
 
 ## 装 App
 
@@ -161,6 +163,7 @@ App 没有签名，Mac 和 Windows 第一次打开会拦一下，[这样打开](
 .
 ├── server.py          网页服务、终端、文件、谁能进来
 ├── recorder.py        录下输出，刷新后卡片还在
+├── login.py           密码和证书
 ├── revive.py          重启后把终端开回来
 ├── shell.bash         提示符和命令前后的记号
 ├── sysmon/            系统监控

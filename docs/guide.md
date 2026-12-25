@@ -17,18 +17,26 @@ Everything the README leaves out. Read it when you need it.
 
 ## Connect from another computer
 
-Anyone who can open this page can run any command as you, so by default only the machine itself can connect. There are three ways in from outside:
-
-| | How | Open |
+| | On the server | Open |
 |---|---|---|
-| **SSH** (easiest) | On your own computer: `ssh -N -L 8822:127.0.0.1:8822 you@server` | `http://127.0.0.1:8822/` |
-| **Tailscale** | Run tailscaled under your own account in userspace mode (`--tun=userspace-networking`) | `http://<server's 100.x address>:8822/` |
-| **Local network** | `./autostart.sh on --lan`, with Port Board handling login, see below | `https://<server IP>:8822/` |
+| **Local network or Tailscale** (easiest) | `./autostart.sh on --lan` | `https://<any IP of the server>:8822/` |
+| **SSH** | `./autostart.sh on` | Run `ssh -N -L 8822:127.0.0.1:8822 you@server` on your own computer, then open `http://127.0.0.1:8822/` |
 
-The usual system-wide Tailscale, which runs as root, does not work: its traffic does not arrive over your own loopback connections, so it is refused. Use SSH there.
+### With --lan
 
-With `--lan`, login and the certificate come from a separate project, Port Board, which must sit next to this one in `../portboard/`. It is not public yet.
-Visitors who are not logged in go to `https://<IP>:8866/login` and come back afterwards. The certificate is self-signed, so browsers warn the first time.
+- **Addresses.** WebTerm listens on every IPv4 address of the machine, including the 100.x address of Tailscale. `python3 server.py --lan --check` prints them again. Typing `IP:8822` is enough, because plain http is sent on to https.
+- **Password.** The first start makes one and shows it once. Each device types it once and stays logged in for 90 days. `python3 server.py --password` sets a new one, which works at once and logs every device out.
+- **Certificate.** It is self-signed, so browsers warn the first time. The desktop app asks once and then remembers it.
+- **Nothing loads?** A firewall may be in the way. With ufw, run `sudo ufw allow 8822/tcp`.
+- **No password.** `--login none` lets everyone in who can reach the port. That is everyone on the same Wi-Fi, so use it only on a network where you trust every device.
+
+### Tailscale without --lan
+
+If `tailscaled` runs under your own account in userspace mode (`--tun=userspace-networking`), its traffic arrives as your own local connection. Then `http://<100.x address>:8822/` works without `--lan` and without a password.
+
+### Port Board
+
+If the author's Port Board project sits next to this one in `../portboard/`, `--lan` uses its login instead of a password, and the 100.x address stays closed. Port Board is not public, so you can ignore this. `--login password` turns it off.
 
 ## The desktop app
 
@@ -184,14 +192,14 @@ Anything you type while disconnected is dropped, not queued, so nothing runs une
 
 Every request, static files included, passes three checks:
 
-1. **The address it arrived on.** Local network addresses require login. A 100.x address on a system network interface (Tailscale running as root) is dropped, because it may belong to someone else's tailnet.
+1. **The address it arrived on.** Without `--lan`, only 127.0.0.1 is open. With it, every other address requires login, unless you chose `--login none`. After a wrong password the next try from that address has to wait a second.
    127.0.0.1 needs no password but accepts only your own user's connections. Other accounts on the machine could otherwise reach it, since binding to loopback does not stop them.
    The server looks up the uid at the other end of the connection in `/proc/net/tcp` and refuses anyone else.
    SSH forwarding and a userspace tailscaled both run under your account, so they pass.
 2. **The Host header** must be an IP address, `localhost`, a machine name without dots, or `*.ts.net`. This blocks DNS rebinding.
 3. **WebSockets and every request that changes something** need an Origin that matches the Host, so other web pages cannot connect behind your back.
 
-There is no password from your own tailnet, and every device in it can get in. Do not share this machine with another tailnet, and do not turn on Funnel for it.
+With a userspace tailscaled there is no password, and every device in your tailnet can get in. Do not share the machine with another tailnet then, and never turn on Funnel for it.
 
 **Do not put port 8822 behind a reverse proxy or publish it with `ssh -R`.** A proxy running under your account looks like you to the first check.
 
@@ -215,7 +223,7 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 
 ```bash
 python3 tests/test_server.py    # server, about 20 seconds
-python3 tests/e2e.py            # the page in headless Chrome, fourteen groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/e2e.py            # the page in headless Chrome, fifteen groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 

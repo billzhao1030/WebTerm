@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="$lang">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebTerm</title>
+<style>
+  :root { color-scheme: light dark; --back: light-dark(#f3f4f8, #141519); --card: light-dark(#fff, #1e1f24); --text: light-dark(#24292f, #e6e6e6); --dim: light-dark(#57606a, #a0a4ab); --line: light-dark(#d5d9e0, #3a3c43); --accent: light-dark(#0969da, #3794ff); --red: light-dark(#cf222e, #ff7b72); }
+  body { display: grid; place-items: center; min-height: 100dvh; margin: 0; background: var(--back); color: var(--text); font: 15px/1.6 system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  form { box-sizing: border-box; width: min(360px, calc(100vw - 32px)); padding: 32px 28px 26px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+  svg { display: block; width: 52px; margin: 0 auto 10px; } h1 { margin: 0 0 20px; font-size: 21px; text-align: center; }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  input, button { box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 9px; font: inherit; font-size: 16px; }
+  input { border: 1px solid var(--line); background: var(--back); color: inherit; } input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { margin-top: 12px; border: 0; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; } button:disabled { opacity: .6; }
+  p { margin: 10px 0 0; font-size: 13px; color: var(--dim); } #wrong { min-height: 1.6em; color: var(--red); } code { font-size: 12px; }
+</style>
+<form>
+  <svg viewBox="0 0 512 512"><rect x="32" y="32" width="448" height="448" rx="104" fill="#26304a"/><path d="M150 176l84 80-84 80" fill="none" stroke="#8be0a4" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/><path d="M268 338h100" stroke="#fff" stroke-width="40" stroke-linecap="round"/></svg>
+  <h1>WebTerm</h1>
+  <label for="password">$password</label>
+  <input id="password" type="password" autocomplete="current-password" autofocus required>
+  <button>$enter</button>
+  <p id="wrong" role="alert"></p>
+  <p>$forgot<br><code>python3 server.py --password</code></p>
+</form>
+<script>
+  document.querySelector('form').onsubmit = async (event) => {
+    event.preventDefault();
+    const [input, button, wrong] = ['input', 'button', '#wrong'].map((what) => document.querySelector(what));
+    button.disabled = true;
+    wrong.textContent = '';
+    try {
+      const response = await fetch('/login', { method: 'POST', body: JSON.stringify({ password: input.value }) });
+      if (response.ok) return location.replace('/');
+      wrong.textContent = await response.text();
+    } catch (error) {
+      wrong.textContent = error.message;
+    }
+    button.disabled = false;
+    input.select();
+  };
+</script>

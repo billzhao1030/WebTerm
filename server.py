@@ -10,6 +10,7 @@ import contextvars
 import ctypes
 import errno
 import fcntl
+import getpass
 import hashlib
 import ipaddress
 import itertools
@@ -22,6 +23,7 @@ import shutil
 import signal
 import socket
 import stat
+import string
 import struct
 import sys
 import termios
@@ -32,13 +34,14 @@ from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 from aiohttp import WSMsgType, web
 
+import login
 import revive
 import sysmon
 
 ROOT = Path(__file__).resolve().parent
 sys.path.append(str(ROOT.parent / "portboard"))
 try:
-    import sso  # 统一登录，密码和证书都归 Port Board 管。只有 --lan 用得到
+    import sso  # 统一登录，密码和证书都归 Port Board 管。没有它就用自己的密码，见 login.py
 except ImportError:
     sso = None
 
@@ -57,9 +60,9 @@ ENGINE = web.AppKey("engine", "Engine")
 MONITOR = web.AppKey("monitor", sysmon.Monitor)
 STATE_DIR = web.AppKey("state_dir", Path)
 SOCKETS = web.AppKey("sockets", weakref.WeakSet)
+LOGIN = web.AppKey("login", object)  # login.py 里的一种；没开 --lan 就是 None
 
-# tailscale0 上的 100.x 是别人的 tailnet，那边不给进
-CLOSED_TO = ipaddress.ip_network("100.64.0.0/10")
+TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 
 def read_json(path, kind):
@@ -127,10 +130,6 @@ def same_origin(origin, host):
         return False
 
 
-def logged_in(request):
-    return sso.valid(request.cookies.get(sso.HTTPS_COOKIE, ""), sso.load()["https_key"])
-
-
 CHINESE = contextvars.ContextVar("chinese", default=False)
 
 
@@ -160,12 +159,40 @@ async def guard(request, handler):
     changes_something = request.method not in ("GET", "HEAD") or "Upgrade" in request.headers
     if changes_something and not same_origin(request.headers.get("Origin", ""), host):
         raise web.HTTPForbidden(text=say("Origin 和 Host 对不上", "Origin does not match Host"))
-    if not local and not logged_in(request):
-        if request.path == "/":
-            back = quote(f"https://{host}/", safe="")
-            raise web.HTTPSeeOther(f"https://{parse_host(host)[0]}:{sso.load()['login_port']}/login?next={back}")
+    gate = request.app[LOGIN]
+    if not local and not (gate and gate.valid(request.cookies)):
+        own = isinstance(gate, login.Password)
+        if own and request.path == gate.page:
+            return await handler(request)
+        if gate and request.path == "/":
+            raise web.HTTPSeeOther(gate.page if own else gate.where(host, parse_host(host)[0]))
         raise web.HTTPUnauthorized(text=say("要先登录", "Log in first"))
     return await handler(request)
+
+
+async def login_page(request):
+    page = string.Template((ROOT / "static/login.html").read_text()).substitute(
+        lang=say("zh", "en"), password=say("密码", "Password"), enter=say("进入", "Log in"),
+        forgot=say("忘了密码？在服务器上运行：", "Forgot it? Run this on the server:"))
+    return web.Response(text=page, content_type="text/html")
+
+
+async def log_in(request):
+    try:
+        password = json.loads(await request.read())["password"]
+        if not isinstance(password, str) or len(password) > 1000:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise web.HTTPBadRequest(text=say("要有 password", "password is needed"))
+    gate = request.app[LOGIN]
+    token = await gate.attempt(password, request.remote)
+    if token is None:
+        raise web.HTTPTooManyRequests(text=say("试的人太多了，等一会儿再来", "Too many attempts, try again in a moment"))
+    if not token:
+        raise web.HTTPForbidden(text=say("密码不对", "Wrong password"))
+    response = web.Response(status=204)
+    response.set_cookie(gate.COOKIE, token, max_age=gate.AGE, secure=True, httponly=True, samesite="Lax")
+    return response
 
 
 async def response_headers(request, response):
@@ -188,11 +215,11 @@ def https_redirect(head):
             "Content-Length: 0\r\nConnection: close\r\n\r\n").encode("latin-1")
 
 
-async def lan_connection(conn, handler, context):
+async def lan_connection(conn, handler, context, tailnet):
     """TLS 交给 aiohttp；明文 HTTP 只回一个跳转，这样直接敲 IP:端口 也能打开。"""
     loop = asyncio.get_running_loop()
     try:
-        if ipaddress.ip_address(conn.getsockname()[0]) not in CLOSED_TO:
+        if tailnet or ipaddress.ip_address(conn.getsockname()[0]) not in TAILNET:
             async with asyncio.timeout(10):
                 ready = loop.create_future()
                 loop.add_reader(conn, lambda: ready.done() or ready.set_result(None))
@@ -220,7 +247,7 @@ def lan_socket(port):
     return sock
 
 
-async def lan_accept(sock, handler, context):
+async def lan_accept(sock, handler, context, tailnet):
     tasks = set()
     while True:
         try:
@@ -228,7 +255,7 @@ async def lan_accept(sock, handler, context):
         except OSError:
             await asyncio.sleep(0.5)  # 多半是文件描述符用完了
             continue
-        task = asyncio.create_task(lan_connection(conn, handler, context))
+        task = asyncio.create_task(lan_connection(conn, handler, context, tailnet))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
@@ -1470,10 +1497,11 @@ async def tmux_errors(request, handler):
         raise web.HTTPInternalServerError(text=say(f"tmux 出错：{e}", f"tmux error: {e}"))
 
 
-def make_app(own_socket, outside_socket, state_dir):
+def make_app(own_socket, outside_socket, state_dir, gate=None):
     app = web.Application(middlewares=[language, guard, tmux_errors], client_max_size=LAYOUT_MAX)
     app[ENGINE] = Engine(own_socket, outside_socket, state_dir)
     app[STATE_DIR] = state_dir
+    app[LOGIN] = gate
     app[SOCKETS] = weakref.WeakSet()
     app.cleanup_ctx.append(app[ENGINE].watch)
     app[MONITOR] = sysmon.Monitor()
@@ -1481,6 +1509,9 @@ def make_app(own_socket, outside_socket, state_dir):
     app.on_response_prepare.append(response_headers)
     app.on_shutdown.append(close_terminals)
     app.router.add_get("/", index)
+    if getattr(gate, "page", None):
+        app.router.add_get(gate.page, login_page)
+        app.router.add_post(gate.page, log_in)
     app.router.add_static("/static", ROOT / "static")
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions", create_session)
@@ -1507,19 +1538,61 @@ def make_app(own_socket, outside_socket, state_dir):
     return app
 
 
-async def serve(args):
-    args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    runner = web.AppRunner(make_app(args.tmux_socket, args.outside_socket, args.state_dir), access_log=None, shutdown_timeout=3)
+def choose_login(args):
+    if not args.lan:
+        return None
+    if args.login == "none":
+        return login.Nobody(args.state_dir)
+    return login.PortBoard(sso) if sso and args.login != "password" else login.Password(args.state_dir)
+
+
+def welcome(args, gate):
+    """告诉你怎么打开。密码只在生成的这一次看得到。"""
+    fresh = gate and gate.ensure()
+    print(say("WebTerm 的地址：", "Open WebTerm at:"))
+    print(f"  http://127.0.0.1:{args.port}/   " + say("（这台机器自己）", "(this machine)"))
+    for address in login.addresses() if gate else ():
+        tail = ipaddress.ip_address(address) in TAILNET
+        if gate.tailnet or not tail:
+            print(f"  https://{address}:{args.port}/" + ("   (Tailscale)" if tail else ""))
+    if fresh:
+        print(say(f"\n密码：{fresh}\n只显示这一次。想换就运行 python3 server.py --password", f"\nPassword: {fresh}\nIt is shown only once. To change it, run python3 server.py --password"))
+    if isinstance(gate, login.Nobody):
+        print(say("\n⚠ 没有密码：能连到这个端口的人，都能用你的账号执行任何命令。", "\n⚠ No password: anyone who can reach this port can run any command as you."))
+    if gate:
+        print(say("\n证书是自己签的，浏览器第一次会警告，选择继续就行。", "\nThe certificate is self-signed, so the browser warns you the first time. Choose to continue."))
+    else:
+        print(say("\n想从别的电脑打开，加上 --lan", "\nTo open it from other computers, add --lan"))
+    sys.stdout.flush()
+
+
+def new_password(state_dir):
+    ask = getpass.getpass if sys.stdin.isatty() else lambda _: sys.stdin.readline().rstrip("\n")
+    password = ask(say("新密码（直接回车就替你生成一个）：", "New password (press Enter to generate one): "))
+    gate = login.Password(state_dir)
+    if not password:
+        gate.file.unlink(missing_ok=True)
+        print(say("新密码：", "New password: ") + gate.ensure())
+    elif len(password) < login.PASSWORD_MIN:
+        sys.exit(say(f"至少 {login.PASSWORD_MIN} 个字符", f"Use at least {login.PASSWORD_MIN} characters"))
+    elif sys.stdin.isatty() and ask(say("再输一次：", "Again: ")) != password:
+        sys.exit(say("两次不一样，没有改", "They do not match. Nothing was changed"))
+    else:
+        gate.set(password)
+    print(say("换好了，所有设备都要重新登录。", "Done. Every device has to log in again."))
+
+
+async def serve(args, gate):
+    runner = web.AppRunner(make_app(args.tmux_socket, args.outside_socket, args.state_dir, gate), access_log=None, shutdown_timeout=3)
     await runner.setup()
     loop, stop = asyncio.get_running_loop(), asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     lan = None
     try:
-        if args.lan:
-            sso.ensure()
-            context, sock = sso.ssl_context(), lan_socket(args.port)
-            lan = asyncio.create_task(lan_accept(sock, runner.server, context))
+        if gate:
+            context, sock = gate.ssl_context(), lan_socket(args.port)
+            lan = asyncio.create_task(lan_accept(sock, runner.server, context, gate.tailnet))
         # tailnet 的流量由本用户的 tailscaled 从回环转进来
         await web.TCPSite(runner, "127.0.0.1", args.port, reuse_port=args.lan).start()
         await stop.wait()
@@ -1533,14 +1606,28 @@ async def serve(args):
 def main():
     parser = argparse.ArgumentParser(description="WebTerm: terminals in your browser. README.md covers usage and security.")
     parser.add_argument("--port", type=int, default=8822)
-    parser.add_argument("--lan", action="store_true", help="also listen on local network addresses (https, login by Port Board)")
+    parser.add_argument("--lan", action="store_true", help="also open it to other computers, at every address of this machine (https, with a password)")
+    parser.add_argument("--login", choices=("password", "portboard", "none"), help="how other computers log in; the default is a password, or Port Board if ../portboard exists")
+    parser.add_argument("--password", action="store_true", help="set a new password and exit")
+    parser.add_argument("--check", action="store_true", help="print the addresses, and the password the first time, then exit")
     parser.add_argument("--tmux-socket", default="webterm", help="tmux -L name for WebTerm's own terminals")
     parser.add_argument("--outside-socket", default="default", help="tmux -L name of the tmux you use yourself")
     parser.add_argument("--state-dir", type=Path, default=ROOT / "state")
     args = parser.parse_args()
-    if args.lan and not sso:
-        parser.error("--lan needs Port Board for login, and ../portboard/sso.py was not found. README.md lists other ways to connect")
-    asyncio.run(serve(args))
+    if args.login == "portboard" and not sso:
+        parser.error("../portboard/sso.py was not found")
+    if args.login and not args.lan:
+        parser.error("--login only matters together with --lan")
+    CHINESE.set((os.environ.get("LC_ALL") or os.environ.get("LANG", "")).startswith("zh"))
+    args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if args.password:
+        return new_password(args.state_dir)
+    gate = choose_login(args)
+    if gate and not shutil.which("openssl"):
+        parser.error("--lan needs the openssl command to make a certificate")
+    welcome(args, gate)
+    if not args.check:
+        asyncio.run(serve(args, gate))
 
 
 if __name__ == "__main__":

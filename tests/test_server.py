@@ -1141,6 +1141,101 @@ class LanTest(unittest.IsolatedAsyncioTestCase):
                 await http.get(f"https://{tailnet}:{self.port}/", ssl=False)
 
 
+class PasswordTest(unittest.IsolatedAsyncioTestCase):
+    """自己的密码，不靠 Port Board。从本机真实的局域网地址连进来。"""
+
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state = Path(folder.name)
+
+    def command(self, *args, text=None):
+        done = subprocess.run([sys.executable, str(ROOT / "server.py"), "--state-dir", str(self.state), *args], input=text, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8"})
+        return done.stdout + done.stderr
+
+    def start(self, *args):
+        proc, self.port = start_server(str(self.state), args=["--lan", *args])
+        self.addCleanup(lambda: (proc.terminate(), proc.wait(10)))
+        self.address = server.login.addresses()[0]
+        self.base = f"https://{self.address}:{self.port}"
+
+    def visitor(self):
+        http = aiohttp.ClientSession(self.base, headers={"Origin": self.base}, connector=aiohttp.TCPConnector(ssl=False), cookie_jar=aiohttp.CookieJar(unsafe=True))
+        self.addAsyncCleanup(http.close)
+        return http
+
+    async def status(self, http, method, path, **kw):
+        async with http.request(method, path, allow_redirects=False, **kw) as r:
+            return r.status
+
+    async def test_password(self):
+        said = self.command("--lan", "--login", "password", "--check")
+        password = re.search(r"Password: (\S+)", said)[1]
+        self.assertRegex(password, r"^([a-z2-9]{4}-){3}[a-z2-9]{4}$")
+        self.assertNotIn("Password:", self.command("--lan", "--login", "password", "--check"))  # 只显示一次
+        self.assertNotIn(password, (self.state / "login.json").read_text())
+        self.start("--login", "password")
+        self.assertEqual({(self.state / name).stat().st_mode & 0o777 for name in ("login.json", "key.pem")}, {0o600})
+
+        http = self.visitor()
+        async with http.get("/", allow_redirects=False) as r:
+            self.assertEqual((r.status, r.headers["Location"]), (303, "/login"))
+        async with http.get("/login", headers={"Accept-Language": "zh-CN"}) as r:
+            page = await r.text()
+            self.assertIn("密码", page)
+            self.assertNotIn("$", page.split("<script>")[0])
+        for path in ("/api/sessions", "/static/app.js", "/login/x", "/ws?session=x"):
+            self.assertEqual(await self.status(http, "GET", path), 401, path)
+        # 错的要等一秒，而且一个地址一次只能试一个
+        start = time.monotonic()
+        wrong = await asyncio.gather(*(self.status(http, "POST", "/login", json={"password": p}) for p in ("", "x")))
+        self.assertEqual(wrong, [403, 403])
+        self.assertGreater(time.monotonic() - start, 1.9)
+        self.assertEqual(await self.status(http, "POST", "/login", json={"password": 1}), 400)
+        self.assertEqual(await self.status(http, "POST", "/login", json={"password": password}, headers={"Origin": "https://evil.example.com"}), 403)
+        self.assertEqual(await self.status(http, "GET", "/api/sessions"), 401)
+
+        async with http.post("/login", json={"password": password}) as r:
+            self.assertEqual(r.status, 204)
+            cookie = r.headers["Set-Cookie"]
+            for word in ("__Host-webterm=", "HttpOnly", "Secure", "SameSite=Lax", "Path=/"):
+                self.assertIn(word, cookie)
+        self.assertEqual(await self.status(http, "GET", "/api/sessions"), 200)
+        self.assertEqual(await self.status(http, "GET", "/api/sessions", headers={"Host": "evil.example.com"}), 403)
+        expires, mark = cookie.split("=", 1)[1].split(";")[0].split(".")
+        for forged in (f"{int(expires) + 1}.{mark}", f"1.{mark}", mark, "", f"{expires}."):
+            self.assertEqual(await self.status(self.visitor(), "GET", "/api/sessions", headers={"Cookie": f"__Host-webterm={forged}"}), 401, forged)
+
+        # 换密码：不用重启，登录过的都要重来
+        self.assertIn("at least", self.command("--password", text="short\n"))
+        self.assertEqual(await self.status(http, "GET", "/api/sessions"), 200)
+        self.assertIn("Done", self.command("--password", text="我的新密码 123\n"))
+        self.assertEqual(await self.status(http, "GET", "/api/sessions"), 401)
+        self.assertEqual(await self.status(http, "POST", "/login", json={"password": password}), 403)
+        self.assertEqual(await self.status(http, "POST", "/login", json={"password": "我的新密码 123"}), 204)
+        self.assertEqual(await self.status(http, "GET", "/"), 200)
+        # 直接敲 IP:端口 也能打开
+        async with aiohttp.ClientSession() as plain:
+            async with plain.get(self.base.replace("https", "http") + "/", allow_redirects=False) as r:
+                self.assertEqual((r.status, r.headers["Location"]), (307, self.base + "/"))
+
+    async def test_tailscale_address_works_too(self):
+        tailnet = next((a for a in server.login.addresses() if a.startswith("100.")), None)
+        if not tailnet:
+            self.skipTest("这台机器的网卡上没有 tailnet 地址")
+        self.start("--login", "password")
+        async with aiohttp.ClientSession() as http, http.get(f"https://{tailnet}:{self.port}/login", ssl=False) as r:
+            self.assertEqual(r.status, 200)
+
+    async def test_no_login(self):
+        self.assertIn("No password", self.command("--lan", "--login", "none", "--check"))
+        self.start("--login", "none")
+        http = self.visitor()
+        self.assertEqual(await self.status(http, "GET", "/api/sessions"), 200)
+        self.assertEqual(await self.status(http, "POST", "/api/mkdir", json={}, headers={"Origin": "https://evil.example.com"}), 403)
+        self.assertIn("--lan", self.command("--login", "none", "--check"))
+
+
 class PureTest(unittest.TestCase):
     def test_https_redirect_ignores_junk(self):
         for head in (b"", b"\xff\xfe", b"POST / HTTP/1.1\r\nHost: a\r\n\r\n", b"GET / HTTP/1.1\r\n\r\n",

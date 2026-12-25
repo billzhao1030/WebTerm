@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -1360,6 +1360,32 @@ class Run:
         while not tmux("capture-pane", "-p", "-t", "mine", sock=OUT).strip().endswith("sleep 6000"):
             assert time.time() < end, "命令没有打上去"
             time.sleep(0.3)
+
+    def t39_login(self):
+        """从机器的 IP 进来：先输密码，再看到终端。"""
+        sys.path.insert(0, str(ROOT))
+        import login
+        address, port = login.addresses()[0], free_port()
+        args = [sys.executable, str(ROOT / "server.py"), "--port", str(port), "--tmux-socket", SOCK + "-login", "--outside-socket", OUT, "--state-dir", str(self.tmp / "login"), "--lan", "--login", "password"]
+        said = subprocess.run([*args, "--check"], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+        password = said.split("Password: ")[1].split()[0]
+        srv = subprocess.Popen(args, cwd=self.home, stdout=subprocess.DEVNULL)
+        try:
+            self.p.cdp("Security.setIgnoreCertificateErrors", ignore=True)
+            time.sleep(1)
+            self.p.cdp("Page.navigate", url=f"http://{address}:{port}/")  # 就像人那样直接敲 IP:端口
+            self.p.wait("location.pathname==='/login'&&document.activeElement?.id==='password'", "登录页")
+            self.p.text("wrong")
+            self.p.key("Enter")
+            self.p.wait("document.querySelector('#wrong').textContent==='密码不对'&&!document.querySelector('button').disabled", "说密码不对")
+            self.shot("login")
+            self.p.text(password)  # 错了以后是全选着的，直接重打
+            self.p.key("Enter")
+            self.p.wait("location.protocol==='https:'&&location.pathname==='/'&&!!window.webterm&&webterm.views.size===1&&[...webterm.views.values()][0].state==='open'", "进来了，终端连上", 12)
+        finally:
+            srv.terminate()
+            srv.wait(8)
+            tmux("kill-server", sock=SOCK + "-login")
 
     def t32_more_settings(self):
         name = self.p.js("dock.activePanel.view.content.name")

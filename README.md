@@ -104,33 +104,35 @@ On the Linux machine you want to reach. It needs `tmux` and Python 3.11 or later
 git clone https://github.com/billzhao1030/WebTerm.git
 cd WebTerm
 python3 -m pip install aiohttp
-python3 server.py
-# → http://127.0.0.1:8822/
+./autostart.sh on --lan
 ```
 
-Happy with it? Run it as a service that starts with the machine:
+It starts now and again at every boot, and tells you where to go:
 
-```bash
-./autostart.sh on       # "off" removes it, "status" shows it
+```
+Open WebTerm at:
+  http://127.0.0.1:8822/   (this machine)
+  https://192.168.1.20:8822/
+  https://100.101.102.103:8822/   (Tailscale)
+
+Password: xxxx-xxxx-xxxx-xxxx
 ```
 
-## Open it from another computer
+**Open any of these addresses from another computer, type the password once, and you are in.** The local network address and
+the Tailscale address both work. The certificate is self-signed, so the browser warns you the first time; choose to continue.
 
-Whoever can open this page can run commands as you. So by default only the machine itself can connect, and you choose the way in.
-
-**SSH** works everywhere. Run this on your own computer, then open `http://127.0.0.1:8822/`:
-
-```bash
-ssh -N -L 8822:127.0.0.1:8822 you@server
-```
-
-**Tailscale** works without a tunnel when `tailscaled` runs under your own account in userspace mode. Open
-`http://<the server's 100.x address>:8822/`. The usual system-wide Tailscale is refused on purpose, so use SSH over it instead.
-
-The guide explains [every way in](docs/guide.md#connect-from-another-computer) and [who is let in](docs/guide.md#who-can-get-in).
+| You want to | Run |
+|---|---|
+| Just try it on this machine | `python3 server.py` |
+| Set your own password | `python3 server.py --password` |
+| Skip the password, on a network where you trust everyone | `./autostart.sh on --lan --login none` |
+| Keep it off the network and come in through SSH | `./autostart.sh on`, then `ssh -N -L 8822:127.0.0.1:8822 you@server` on your own computer |
+| Remove the service | `./autostart.sh off` |
 
 > [!WARNING]
-> Do not put WebTerm behind a public reverse proxy, `ssh -R` or Tailscale Funnel. That would give strangers a shell.
+> Whoever gets in can run any command as you. Do not put WebTerm on the public internet, and use `--login none` only where you trust every device.
+
+The guide has more on [every way in](docs/guide.md#connect-from-another-computer) and [who is let in](docs/guide.md#who-can-get-in).
 
 ## Get the app
 
@@ -163,6 +165,7 @@ input box → server.py → bash (shell.bash puts invisible marks around prompts
 .
 ├── server.py          Web server, terminals, files, access checks
 ├── recorder.py        Records output so cards survive a reload
+├── login.py           Password and certificate
 ├── revive.py          Brings terminals back after a restart
 ├── shell.bash         Marks around prompts and commands
 ├── sysmon/            System monitor
