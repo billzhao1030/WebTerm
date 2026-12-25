@@ -19,6 +19,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote, unquote
 
 import aiohttp
@@ -109,6 +110,18 @@ class RestartTest(unittest.IsolatedAsyncioTestCase):
         for place in self.places:
             place.mkdir()
         self.addCleanup(self.kill_tmux)
+        # 像真的服务那样由 systemd 起。替身和新版 systemd-run 一样，带 $ 的参数过不去
+        stub = self.state / "bin/systemd-run"
+        stub.parent.mkdir()
+        stub.write_text(f"""#!/bin/bash
+case "$*" in *'$'*) exit 9;; esac
+echo x >> {shlex.quote(str(self.state / "apart"))}
+while [ "$1" != -- ]; do shift; done; shift; exec "$@"
+""")
+        stub.chmod(0o755)
+        env = mock.patch.dict(os.environ, {"INVOCATION_ID": "x", "PATH": f"{stub.parent}:{os.environ['PATH']}"})
+        env.start()
+        self.addCleanup(env.stop)
         self.start()
 
     def kill_tmux(self):
@@ -181,6 +194,8 @@ class RestartTest(unittest.IsolatedAsyncioTestCase):
         self.start()
         sessions = {s["name"]: s for s in await self.call("GET", "/api/sessions")}
         self.assertEqual(list(sessions), ["乙", "甲", "tmux:工作 区"])  # 排过的先后也还在
+        self.assertEqual((self.state / "apart").read_text(), "x\n" * 2)  # 两份 tmux 各单独起一次
+        self.assertEqual({tmux("show-options", "-sv", "exit-empty", sock=s).stdout.strip() for s in (self.own, self.outside)}, {"on"})
         self.assertEqual((sessions["甲"]["was"], sessions["乙"]["was"]), (["sleep"], []))
         self.assertEqual(sessions["tmux:工作 区"]["was"], ["claude"])
         self.assertEqual(sessions["甲"]["last"], "sleep 4321")

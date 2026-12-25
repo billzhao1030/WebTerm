@@ -265,7 +265,6 @@ class Tmux:
 
     def __init__(self, socket_name, *options):
         self.socket = socket_name
-        self.apart = []  # 重启后开第一个会话时用，见 Engine.revive
         # -u：不管继承到什么 locale 都按 UTF-8 走
         self.argv = ["tmux", "-u", "-L", socket_name, *options]
         # tmux 可能是由我们拉起来的，systemd 给本服务的那几个别传进你的 shell
@@ -273,15 +272,30 @@ class Tmux:
         self.env["TERM"] = "xterm-256color"
         self.env.setdefault("LANG", "C.UTF-8")
 
-    async def run(self, *args):
+    async def run(self, *args, before=()):
         proc = await asyncio.create_subprocess_exec(
-            *self.apart, *self.argv, *args, env=self.env,
+            *before, *self.argv, *args, env=self.env,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         out, err = await proc.communicate()
         if proc.returncode:
             raise TmuxError(err.decode(errors="replace").strip())
         return out.decode(errors="replace")
+
+    @contextlib.asynccontextmanager
+    async def apart(self):
+        """我们要是 systemd 起的服务，tmux 就先单独起好，待在自己那一处：内存爆了的时候，系统不会把它和网页服务一起杀掉。"""
+        empty = None
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run") and not await self.sessions():
+            # 只起一个空的：新版 systemd-run 会把参数里的 $ 当成变量换掉，会话编号、文件夹名都不能经过它
+            with contextlib.suppress(TmuxError):  # 起不来就算了，开第一个会话时 tmux 会自己起
+                empty = (await self.run("start-server", ";", "show-options", "-sv", "exit-empty", ";", "set-option", "-s", "exit-empty", "off",
+                                        before=("systemd-run", "--user", "--scope", "--quiet", "--collect", "--"))).strip()
+        try:
+            yield
+        finally:
+            if empty:
+                await self.run("set-option", "-s", "exit-empty", empty)
 
     async def sessions(self):
         try:
@@ -502,17 +516,12 @@ class Engine:
         old = sorted(self.memory.load().items(), key=lambda item: (order.index(item[0]) if item[0] in order else len(order), item[1]["created"]))
         renamed = {}
         for key, entry in old:
-            # tmux 要是我们用 systemd 起的服务拉起来的，就让它自己待一处：内存爆了的时候，系统不会把它和网页服务一起杀掉
-            tmux = self.own if entry["own"] else self.outside
-            if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run") and not await tmux.sessions():
-                tmux.apart = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--"]
             try:
-                if renewed := await self.reopen(entry):
-                    renamed[key] = renewed
+                async with (self.own if entry["own"] else self.outside).apart():
+                    if renewed := await self.reopen(entry):
+                        renamed[key] = renewed
             except Exception as e:  # 一个开不回来，别的照开
                 print(f"重启后没能开回 {entry.get('name')!r}：{e!r}", file=sys.stderr, flush=True)
-            finally:
-                tmux.apart = []
         if old:
             await self.sweep_logs()
             write_file(self.order_file, json.dumps([renamed[key] for key in order if key in renamed]).encode())
