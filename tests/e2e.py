@@ -1747,6 +1747,11 @@ class Run:
             self.p.js(f"setPrefs({{barDeep:{deep},barInside:{much}}}).then(()=>true)")
             assert self.p.js(back) == want, (deep, much, self.p.js(back))
         self.p.js("setPrefs({barDeep:100,barInside:60}).then(()=>true)")
+        # 标签在窗口顶和终端边框的正中间，和侧栏的名字在一条线上
+        middle = lambda q: self.p.js(f"(r=>(r.top+r.bottom)/2)(document.querySelector('{q}').getBoundingClientRect())")
+        edge = self.p.js(f"(n=>n.getBoundingClientRect().top+parseFloat(getComputedStyle(n,'::before').top))({view(name)}.element)")
+        rows_at = [middle(q) for q in (".dv-active-group .dv-active-tab .tab > span", ".dv-active-group .star", ".brand")]
+        assert all(abs(at - edge / 2) <= 1 for at in rows_at), (rows_at, edge)
         # 最上面那一栏：都不动，你打字的时候电脑前的两只跟着敲，栏上那两只也是
         top = "document.querySelector('.dv-active-group .top-pets')"
         self.p.wait(f"[...{top}.querySelectorAll('img')].length===8&&[...{top}.querySelectorAll('img')].every(i=>i.naturalWidth)", "都画好了")
