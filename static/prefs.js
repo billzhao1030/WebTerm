@@ -165,6 +165,10 @@ const SETTINGS = {
     cursor: { label: t`光标`, type: 'choice', value: 'block', options: { block: t`方块`, bar: t`竖线`, underline: t`下划线` }, hint: t`用在 Claude Code 这种占满屏幕的程序里，程序自己也可能改它` },
     blink: { label: t`光标闪烁`, type: 'toggle', value: false },
   } },
+  tmux: { title: 'tmux', items: {
+    bar: { label: t`状态栏`, type: 'choice', value: 'plain', options: { plain: t`原样`, page: t`跟主题`, candy: t`糖果`, night: t`星空`, meadow: t`草地` }, hint: t`你自己的 tmux 会话底下那一条。只在 WebTerm 里换样子，不改你的 tmux 设置。你在 tmux.conf 里自己改过它的话，照你的来。` },
+    pet: { label: t`小动物`, type: 'choice', value: 'none', options: { none: t`不要`, cat: t`小猫`, shiba: t`柴犬`, duck: t`小鸭`, dino: t`小恐龙` }, hint: t`终端在忙它就跑，忙完了跳一跳，安静了就睡觉。点它一下试试。` },
+  } },
   files: { title: t`文件`, items: {
     dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
     sort: { label: t`排序`, type: 'choice', value: 'name', options: { name: t`按名字`, newest: t`最近改过的在前`, size: t`大的在前` } },

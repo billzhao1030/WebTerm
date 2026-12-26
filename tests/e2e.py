@@ -7,7 +7,7 @@
 页面用 http://webterm:<端口>/ 打开而不是 127.0.0.1：浏览器把 127.0.0.1 当安全来源，
 会放开完整剪贴板接口，那样就测不出「http + Tailscale IP」下复制到底行不行。
 """
-import argparse, base64, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
+import argparse, base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 import websocket
@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42, 43, 44), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42, 43, 44), "skins": (45,), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -1615,6 +1615,60 @@ class Run:
         # 换到别的标签，按钮跟着收起来
         self.p.js(f"openSession('{mine}');true")
         self.p.wait("dock.activeGroup.element.querySelector('.tmux-actions').hidden", "收起来")
+
+    def t45_status_bar(self):
+        """tmux 状态栏的皮肤和小动物：只在网页上盖一层，认不出来就让开。"""
+        tmux("new-session", "-d", "-s", "工作", "-n", "claude", "-x", "150", "-y", "40", "bash --norc", sock=OUT)
+        tmux("set", "-g", "mouse", "on", sock=OUT)
+        tmux("new-window", "-d", "-t", "工作:", "-n", "看 日志", "bash --norc", sock=OUT)
+        name = "tmux:工作"
+        self.p.wait(f"!!{side(name)}", "侧栏里有", 8)
+        self.p.js(f"openSession('{name}');true")
+        self.p.wait(state_is(name, "open"), "接上")
+        bar, pet = f"{view(name)}.bar.element", f"{view(name)}.bar.pet"
+        assert self.p.js(f"{bar}.hidden"), "没选过就是原样"
+        # 在设置里选
+        self.p.js("openSettings('tmux');true")
+        self.p.wait("!!document.querySelector('.bar-preview .window.current')", "有样子看")
+        self.p.click("#settings [data-set='bar=candy']")
+        self.p.click("#settings [data-set='pet=cat']")
+        self.p.wait("document.querySelector('.bar-preview .pet')?.dataset.pose==='run'", "预览里在跑")
+        self.shot("skins-settings")
+        self.p.key("Escape")
+        words = f"[...{bar}.querySelectorAll('.window')].map(n=>n.className+':'+n.innerText.replace(/\\s+/g,' ')).join('|')"
+        self.p.wait(f"!{bar}.hidden&&{words}==='window current:0 claude|window:1 看 日志'", "窗口都读出来了" + str(self.p.js(words)))
+        assert self.p.js(f"{bar}.querySelector('.session').textContent") == "工作"
+        assert re.fullmatch(r"\d\d:\d\d", self.p.js(f"{bar}.querySelector('.right b').textContent"))
+        # 点窗口名还是换窗口，点完接着打字
+        box = self.p.js(f"(r=>[r.x+r.width/2,r.bottom-2])({bar}.querySelectorAll('.window')[1].getBoundingClientRect())")
+        self.p.mouse("mousePressed", *box, button="left", buttons=1, clickCount=1)
+        self.p.mouse("mouseReleased", *box, button="left", clickCount=1)
+        self.p.wait(f"{words}==='window:0 claude|window current:1 看 日志'", "换过去了")
+        assert self.p.js(f"document.activeElement==={view(name)}.term.textarea")
+        # 有输出就跑，停了就站住，久了睡觉，点一下会跳
+        tmux("send-keys", "-t", "工作", "for i in $(seq 40); do echo $i; sleep 0.1; done", "Enter", sock=OUT)
+        self.p.wait(f"{pet}.element.dataset.pose==='run'", "跑起来")
+        x = self.p.js(f"{pet}.x")
+        self.p.wait(f"Math.abs({pet}.x-{x})>20", "挪了地方")
+        for skin in ("candy", "page", "night", "meadow", "plain"):
+            self.p.js(f"setPrefs({{bar:'{skin}'}}).then(()=>true)")
+            self.shot(f"skin-{skin}")
+        self.p.js("setPrefs({bar:'meadow',pet:'shiba'}).then(()=>true)")
+        self.p.wait(f"{pet}.element.dataset.pose==='stand'", "站住", 8)
+        assert self.p.js(f"(()=>{{const p={pet};p.busyUntil=-Infinity;p.hopUntil=-Infinity;p.wake();return p.element.dataset.pose}})()") == "sleep"
+        self.shot("skin-sleep")
+        self.p.js(f"{pet}.element.dispatchEvent(new MouseEvent('mousedown',{{bubbles:true}}));true")
+        assert self.p.js(f"{pet}.element.dataset.pose") == "hop"
+        # tmux 在那一行问你话，或者你自己改过样子，就露出原来的
+        self.p.js(f"{view(name)}.send('\x02,');true")
+        self.p.wait(f"{bar}.hidden", "改名的时候让开")
+        self.p.js(f"{view(name)}.send('\x1b');true")
+        self.p.wait(f"!{bar}.hidden", "问完了再盖上")
+        tmux("set", "-g", "status-position", "top", sock=OUT)
+        self.p.wait(f"!{bar}.hidden&&{bar}.dataset.side==='top'", "放在上面也认得")
+        self.shot("skin-top")
+        tmux("set", "-g", "status-left", "我的 #S ", sock=OUT)
+        self.p.wait(f"{bar}.hidden", "自己改过的照你的来", 20)
 
     def t42_pane_borders(self):
         """自己 tmux 里的分格：不用正好按在线上，也能拖。"""

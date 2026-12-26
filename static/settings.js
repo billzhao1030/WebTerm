@@ -21,7 +21,7 @@ systemDark.addEventListener('change', () => { if (prefs.theme === 'auto') setPre
 const settingsDialog = $('#settings');
 let settingsPage = 'look';
 
-const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, access: t`访问`, app: 'App', help: t`帮助` };
+const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, tmux: 'tmux', files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, access: t`访问`, app: 'App', help: t`帮助` };
 
 function openSettings(page = settingsPage === 'help' ? 'look' : settingsPage) { // 帮助有自己的问号按钮
   settingsPage = page;
@@ -78,6 +78,8 @@ function control(key, { type, options, min, max, step, unit }) {
       }
       if (key === 'latin' || key === 'cjk') button.style.fontFamily = (key === 'latin' ? LATIN : CJK)[option].family ?? '';
       if (key === 'weight') button.style.fontWeight = option;
+      if (key === 'pet' && PETS[option]) button.append(petFace(option));
+      if (key === 'bar') { button.append(el('span', { className: 'bar-swatch' })); button.firstChild.dataset.bar = option; }
       button.append(label);
       return button;
     }));
@@ -137,7 +139,7 @@ function itemsPage(items) {
     setPrefs(Object.fromEntries(Object.keys(items).filter((key) => key !== 'lang').map((key) => [key, DEFAULTS[key]])));
     renderSettings();
   } });
-  return [...(['look', 'font'].includes(settingsPage) ? [preview] : []), ...rows, reset];
+  return [...(['look', 'font'].includes(settingsPage) ? [preview] : settingsPage === 'tmux' ? [statusPreview()] : []), ...rows, reset];
 }
 
 // ---------- 桌面 App 自己的设置，和公用的设置 ----------

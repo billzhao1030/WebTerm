@@ -118,6 +118,8 @@ While such a session is in front, three buttons appear to the right of the tabs:
 
 Adding and closing leave the other rows and columns as they are. Change the keys in Settings → Shortcuts.
 
+**The green line at the bottom** can look different. Settings → tmux has four styles (match the theme, candy, starry night, meadow) and a small pet: a cat, a Shiba, a duck or a dinosaur. The pet runs while the terminal prints output, hops when a long job is done, and sleeps when all is quiet. Clicking a window name still switches to it. This only changes what WebTerm shows and leaves your tmux settings alone. It works with tmux's default status line; if you changed yours in `tmux.conf`, or tmux is asking something there, you see the original. With reduced motion turned on in your system, the pet stays still.
+
 In a window split into panes, move the mouse near a border. The line lights up, and you can drag it without hitting that exact character. This needs tmux's mouse mode (`set -g mouse on`). To select text right next to a border, hold Shift, or Option on a Mac.
 
 #### Closing a terminal
@@ -180,6 +182,7 @@ Click Settings at the bottom left. Changes apply at once, and each device keeps 
 - **Appearance**: language (English, Chinese, or Match browser), theme (six choices, including one that follows the system with a day and a night theme of your choice), accent colour, density, corner radius, what the second line of a sidebar entry shows, and whether the sidebar shows the load.
 - **Fonts**: separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
 - **Terminal**: where new terminals start, when output folds, how long you can undo a close, times on cards, copy on select, and the cursor.
+- **tmux**: how the status bar of your own tmux sessions looks, and the pet on it.
 - **Files**: hidden files, sort order, folders first, and whether to ask before deleting, which is on unless you turn it off.
 - **Notices**: which events count, how long a command must run, warnings when memory, VRAM or a disk is nearly full or when the GPU stops after a long run, and an optional sound, which also works on http addresses.
 - **Shortcuts**: click one and press the new keys. If they were already in use, the other action loses them.
