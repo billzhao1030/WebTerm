@@ -536,11 +536,14 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r.status, status, await r.text())
                 return await r.json() if status == 200 else await r.text()
 
+        async def at_home(): return os.path.realpath(out("display-message", "-p", "-t", "row", "#{pane_current_path}")) == os.path.realpath(TEST_HOME.name)
+
         # 加到四格，每次都分匀，新的那格在同一个文件夹
         for n, widths in ((2, [75, 75]), (3, [50, 50, 49]), (4, [37, 37, 37, 37])):
             self.assertEqual(await ask("add"), {})
             self.assertEqual([w for w, _ in sizes()], widths, n)
-        self.assertEqual(os.path.realpath(out("display-message", "-p", "-t", "row", "#{pane_current_path}")), os.path.realpath(TEST_HOME.name))
+            # 刚建出来的一瞬间 bash 还没进到文件夹里，等它到了再加下一格
+            self.assertTrue(await eventually(at_home), n)
         # 停在提示符上的，直接关，剩下的分匀
         await asyncio.sleep(0.3)
         self.assertEqual(await ask("close"), {})
