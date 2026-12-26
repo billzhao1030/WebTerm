@@ -10,6 +10,7 @@ import pwd
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from collections import deque
 from pathlib import Path
@@ -158,9 +159,22 @@ def gpu_processes():
         row["label"], row["command"] = describe(pid)
         try:
             row["user"] = user_name(os.stat(f"/proc/{pid}").st_uid)
-        except OSError:
+        except (OSError, ValueError):
             row["user"] = "?"
     return sorted(found.values(), key=lambda row: -row["mb"])
+
+
+def cpu_model():
+    with open("/proc/cpuinfo") as f:
+        return next((line.split(":", 1)[1].strip() for line in f if line.startswith("model name")), "")
+
+
+def uptime():
+    return float(Path("/proc/uptime").read_text().split()[0])
+
+
+if sys.platform == "darwin":
+    from .darwin import cpu_model, cpu_times, describe, memory, process_table, traffic, uptime  # noqa: F811
 
 
 class Work:
@@ -192,8 +206,7 @@ class Monitor:
         self.procs = (0, {})  # 上次看进程的时间和结果
         self.top, self.on_gpu = [], []
         self.work = {}  # 第几张显卡 → Work
-        with open("/proc/cpuinfo") as f:
-            self.about = {"host": socket.gethostname(), "cpu": next((line.split(":", 1)[1].strip() for line in f if line.startswith("model name")), "")}
+        self.about = {"host": socket.gethostname(), "cpu": cpu_model()}
 
     async def keep(self, app):
         """服务开着的时候一直记；给 aiohttp 的 cleanup_ctx 用。"""
@@ -224,7 +237,7 @@ class Monitor:
         self.cpu, self.net = cpu, (now, down, up)
         mem, cards = memory(), gpus()
         seconds = max(now - before, 0.001)
-        self.latest = {**self.about, "ts": now, "cores": cores[1:], "load": os.getloadavg(), "uptime": float(Path("/proc/uptime").read_text().split()[0]),
+        self.latest = {**self.about, "ts": now, "cores": cores[1:], "load": os.getloadavg(), "uptime": uptime(),
                        "memory": mem, "gpus": cards, "disks": disks()}
         self.history.append({"ts": now, "cpu": cores[0], "mem": round(100 * mem["used"] / mem["total"], 1), "gpus": [[g["util"], g["mem"]] for g in cards],
                              "down": max(0, down - down_before) / seconds, "up": max(0, up - up_before) / seconds})

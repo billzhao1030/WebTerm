@@ -15,6 +15,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import time
 import weakref
 from urllib.parse import quote
@@ -25,6 +26,11 @@ LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # 没有容易看错的 i l o 0 1
 
 def addresses():
     """这台机器的 IPv4 地址，不算回环和虚拟网桥。"""
+    if sys.platform == "darwin":  # macOS 没有 ip 命令
+        import psutil
+        skip = ("lo", "bridge", "awdl", "llw", "anpi", "gif", "stf", "ap")
+        return [a.address for name, addrs in psutil.net_if_addrs().items() if not name.startswith(skip)
+                for a in addrs if a.family == socket.AF_INET]
     out = subprocess.run(["ip", "-4", "-o", "addr", "show", "up"], capture_output=True, text=True).stdout
     rows = (line.split() for line in out.splitlines())
     return [row[3].split("/")[0] for row in rows if not row[1].startswith(("lo", "docker", "br-", "veth", "virbr"))]

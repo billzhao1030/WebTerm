@@ -39,6 +39,13 @@ import notes
 import revive
 import sysmon
 
+LINUX = sys.platform.startswith("linux")
+if sys.platform == "darwin":
+    import macos
+    BASH = macos.bash()
+else:
+    BASH = "bash"
+
 ROOT = Path(__file__).resolve().parent
 sys.path.append(str(ROOT.parent / "portboard"))
 try:
@@ -153,7 +160,7 @@ async def guard(request, handler):
     if not peer or not ours:
         raise web.HTTPForbidden(text=say("连接已经断了", "The connection is gone"))
     local = ipaddress.ip_address(ours[0]).is_loopback
-    if local and tcp_owner(Path("/proc/net/tcp").read_text(), peer, ours) != os.getuid():
+    if local and LINUX and tcp_owner(Path("/proc/net/tcp").read_text(), peer, ours) != os.getuid():
         raise web.HTTPForbidden(text=say("只接受本用户自己的连接", "Only connections from this user are accepted"))
     host = request.headers.get("Host", "")
     if not host_allowed(host):
@@ -398,9 +405,19 @@ RUNNERS = re.compile(r"(python|node|bun|deno|ruby|perl|bash|sh|zsh|uv|npx|sudo|e
 AGENTS = {"claude", "codex", "gemini", "opencode", "aider"}  # 整屏聊天的程序，做完了不会退出，要看画面动不动
 
 
+if sys.platform == "darwin":
+    from macos import read_argv, terminal_group
+else:
+    def read_argv(pid):
+        return [a for a in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0") if a]
+
+    def terminal_group(pid):
+        return int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[5])
+
+
 def command_line(pid):
     try:
-        argv = [a for a in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0") if a]
+        argv = read_argv(pid)
     except OSError:
         return ""
     line = shlex.join(argv) if len(argv) > 1 else "".join(argv)  # 有的程序会把整条命令写进第一项
@@ -410,8 +427,8 @@ def command_line(pid):
 def foreground(shell_pid):
     """这个窗格里正在前台跑的程序：(进程号, 名字)；停在提示符上就 None。bash train.sh 的名字是 train.sh。"""
     try:
-        group = int(Path(f"/proc/{shell_pid}/stat").read_text().rpartition(")")[2].split()[5])
-        argv = [a for a in Path(f"/proc/{group}/cmdline").read_bytes().decode(errors="replace").split("\0") if a]
+        group = terminal_group(shell_pid)
+        argv = read_argv(group)
     except (OSError, ValueError, IndexError):
         return None
     if not argv:
@@ -653,7 +670,7 @@ class Engine:
             # 一次交给 tmux，录制才赶得上 shell 的第一个字
             await self.own.run(
                 "new-session", "-d", "-E", "-s", literal(name), "-c", cwd, "-x", "120", "-y", "40",
-                shlex.join(["exec", "bash", "--rcfile", str(ROOT / "shell.bash"), "-i"]),
+                shlex.join(["exec", BASH, "--rcfile", str(ROOT / "shell.bash"), "-i"]),
                 ";", "set-option", "-t", target, "@webterm_log", log,
                 ";", "pipe-pane", "-O", "-t", target,
                 shlex.join(["exec", sys.executable, "-ISE", str(ROOT / "recorder.py"), str(self.logs / log)]))
@@ -685,12 +702,16 @@ class LogTail:
 
     REPLAY, BEHIND, RESUME = 1024 * 1024, 1536 * 1024, 256 * 1024
     LIVE, GAP = "live", "gap"
+    POLL = 0.03
     IN_MODIFY, IN_CREATE = 0x2, 0x100
 
     def __init__(self, directory):
         self.directory = directory
         self.segment, self.offset = self._back(self.REPLAY)
         self.loop, self.changed = asyncio.get_running_loop(), asyncio.Event()
+        self.fd = -1
+        if not LINUX:  # macOS 没有 inotify，items() 里改成每 POLL 秒看一眼
+            return
         libc = ctypes.CDLL(None, use_errno=True)
         self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         if self.fd < 0 or libc.inotify_add_watch(self.fd, os.fsencode(directory), self.IN_MODIFY | self.IN_CREATE) < 0:
@@ -755,7 +776,11 @@ class LogTail:
                 if not live:
                     live = True
                     yield self.LIVE
-                await self.changed.wait()
+                if self.fd < 0:
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self.changed.wait(), self.POLL)
+                else:
+                    await self.changed.wait()
 
 
 # ---------- 补全 ----------
@@ -823,9 +848,14 @@ class Pty:
         try:
             self.resize(*size)
             os.set_blocking(self.fd, False)
-            self.proc = await asyncio.create_subprocess_exec(
-                "setsid", "--ctty", *argv, env=env, stdin=slave, stdout=slave, stderr=slave
-            )
+            if LINUX:
+                self.proc = await asyncio.create_subprocess_exec(
+                    "setsid", "--ctty", *argv, env=env, stdin=slave, stdout=slave, stderr=slave
+                )
+            else:  # macOS 没有 setsid 命令
+                self.proc = await asyncio.create_subprocess_exec(
+                    *argv, env=env, stdin=slave, stdout=slave, stderr=slave, preexec_fn=macos.ctty
+                )
         except BaseException:
             os.close(self.fd)
             raise

@@ -14,6 +14,14 @@ import time
 from pathlib import Path
 
 BOOT = Path("/proc/sys/kernel/random/boot_id")
+
+
+def boot_id():
+    if sys.platform == "darwin":
+        import macos
+        return macos.boot_id()
+    return BOOT.read_text().strip()
+
 GRACE = 30  # 秒。关机时 tmux 会比我们先走一步，所以刚不见的先留着；你在网页上关掉的马上就忘
 EVERY = 10  # 最多这么久写一次盘
 FIELDS = ("session_id", "session_created", "@webterm_log", "session_name", "window_id", "window_active", "automatic-rename", "window_layout",
@@ -46,7 +54,7 @@ def session_key(own, session_id, created):
 
 class Memory:
     def __init__(self, file):
-        self.file, self.boot = file, BOOT.read_text().strip()
+        self.file, self.boot = file, boot_id()
         self.sessions, self.gone = {}, {}
         self.written, self.at = None, 0
 

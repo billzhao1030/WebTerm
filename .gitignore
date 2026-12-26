@@ -7,3 +7,6 @@ LOCAL.md
 # App 的依赖和打包结果
 app/node_modules/
 app/dist*/
+# macOS：虚拟环境和 mac/make-app.sh 生成的启动器
+.venv/
+mac/WebTerm.app/
