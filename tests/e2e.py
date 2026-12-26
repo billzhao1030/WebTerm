@@ -149,7 +149,7 @@ def mode_is(name, mode):
 
 
 class Run:
-    def __init__(self, shots):
+    def __init__(self, shots, flags=()):
         self.tmp = Path(tempfile.mkdtemp(prefix="webterm-e2e-"))
         self.port, self.shots, self.srv, self.fails = free_port(), shots, None, []
         self.home = self.tmp / "home"
@@ -166,7 +166,7 @@ class Run:
         self.chrome = subprocess.Popen(
             ["google-chrome", "--headless=new", f"--user-data-dir={self.tmp / 'chrome'}", "--remote-debugging-port=0",
              "--host-resolver-rules=MAP webterm 127.0.0.1", "--password-store=basic", "--no-first-run",
-             "--no-default-browser-check", "--disable-extensions", "--accept-lang=zh-CN", "--window-size=1440,900", "about:blank"],
+             "--no-default-browser-check", "--disable-extensions", "--accept-lang=zh-CN", "--window-size=1440,900", *flags, "about:blank"],
             env={**os.environ, "TMPDIR": str(self.tmp)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         f = self.tmp / "chrome/DevToolsActivePort"
         end = time.time() + 15

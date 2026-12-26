@@ -69,7 +69,7 @@ def make(lang):
     demo.mkdir()  # 已经有同名目录就停下，不动别人的东西
     r = None
     try:
-        r = e2e.Run(DOCS)
+        r = e2e.Run(DOCS, flags=("--force-device-scale-factor=2",))  # 模拟的双倍像素不行，终端只画出四分之一
         p = r.p
         for path, size in zip((*say["files"], "models/base.pt", "README.md"), (9000, 48000, 700, 2300000, 900)):
             (demo / path).parent.mkdir(exist_ok=True)
@@ -96,7 +96,7 @@ time.sleep(600)
             const load = {{ cpu: last.cpu, mem: last.mem, gpu: last.gpus[0][0], vram: last.gpus[0][1], disk: 45, stopped: null }};
             window.fetch = (url, ...rest) => {{ const fake = String(url).startsWith('/api/monitor') ? (String(url).endsWith('since=0') ? now : {{ ...now, history: [] }}) : String(url).startsWith('/api/load') ? load : null;
               return fake ? Promise.resolve(new Response(JSON.stringify(fake), {{ headers: {{ 'Content-Type': 'application/json' }} }})) : real(url, ...rest); }}; }}""")
-        size = lambda width, height, mobile=False: p.cdp("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=2, mobile=mobile)
+        size = lambda width, height, mobile=False: p.cdp("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=0, mobile=mobile)
         size(1360, 720)
         p.cdp("Page.navigate", url=f"http://webterm:{r.port}/static/icon.svg")  # 同一来源，但不会顺手开一个终端
         p.wait("location.host.startsWith('webterm')&&document.readyState==='complete'", "图标页")
@@ -125,6 +125,30 @@ time.sleep(600)
             p.wait(f"{e2e.view(term)}.cards.length>{count}&&{e2e.last(term)}?.dataset.state==='{state}'", line)
 
         a = rename_nth(0)
+
+        # 自己的 tmux 会话，Bubu 和 Dudu 的样子。先拍这张，这时候标签最少
+        own = lambda *args: e2e.tmux(*args, sock=e2e.OUT)
+        shell = "env PS1='$ ' bash --norc"
+        own("new-session", "-d", "-s", "demo", "-n", "train", "-c", str(demo), "-x", "150", "-y", "40", shell)
+        for option, value in (("mouse", "on"), ("status-right", "gpu-server %H:%M"), ("automatic-rename", "off")):
+            own("set", "-g", option, value)
+        for window in ("api", "logs"):
+            own("new-window", "-d", "-t", "demo:", "-n", window, "-c", str(demo), shell)
+        own("split-window", "-h", "-t", "demo:train", "-c", str(demo), shell)
+        own("split-window", "-v", "-t", "demo:train.1", "-c", str(demo), shell)
+        p.wait(f"!!{e2e.side('tmux:demo')}", "侧栏里有自己的 tmux 会话", 10)
+        p.js("setPrefs({bar:'bubu',pet:'couple'});openSession('tmux:demo');true")
+        p.wait(e2e.state_is("tmux:demo", "open"), "接上")
+        time.sleep(1)
+        for pane, line in enumerate(("clear; python3 train.py", "clear; git log --oneline --color | cat", "clear; python3 test_api.py")):
+            own("send-keys", "-t", f"demo:train.{pane}", line, "Enter")
+        own("select-pane", "-t", "demo:train.0")
+        time.sleep(1.5)
+        shot("tmux")
+        p.js(f"{e2e.view('tmux:demo')}.panel.close();setPrefs({{bar:'plain',pet:'none'}});true")
+        own("kill-session", "-t", "demo")
+        p.wait(f"!{e2e.side('tmux:demo')}", "侧栏里没有了", 10)
+
         time.sleep(1.1)  # 侧栏按创建时间排，只精确到秒
         p.js("createSession();true")
         b = rename_nth(1)

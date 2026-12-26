@@ -62,6 +62,9 @@ WebTerm 把这些放进了一个网页。
 <p align="center"><strong>先在白板上写好，再填进终端</strong></p>
 <p align="center"><img src="docs/images/notes.zh-CN.png" width="860" alt="终端旁边开着白板，左边是分了文件夹的列表，右边是正在写的一条"></p>
 
+<p align="center"><strong>你自己的 tmux 会话，换个样子，还有小动物陪你打字</strong></p>
+<p align="center"><img src="docs/images/tmux.zh-CN.png" width="860" alt="分成三格的 tmux 会话，用的是 Bubu 和 Dudu 的样子，最上面一栏和底下的状态栏上有小熊和熊猫"></p>
+
 <table>
   <tr>
     <td width="74%" align="center"><strong>六种主题，按 Alt+K 调出常用命令</strong></td>
@@ -82,6 +85,7 @@ WebTerm 把这些放进了一个网页。
 - **就是真的 bash。** 你的别名、函数、历史都在，vim、htop、ssh、Claude Code 照常用。
 - **分屏、标签、浮动窗口。** 拖到哪边就停在哪边。能起名字、能排顺序，换台设备也找得到。
 - **你自己的 tmux 会话也在。** 它们列在侧栏里，可以接上、改名，也可以不管。
+- **用 tmux 不用按前缀键。** 加一格、关一格、排均匀，点一下或者按一个快捷键就行，格子之间的边也能直接拖。
 - **搜索**一个终端的输出，折叠起来的也找得到。
 
 **文件**
@@ -102,6 +106,8 @@ WebTerm 把这些放进了一个网页。
 **合你的习惯**
 
 - **六种主题，中英文字体分开选，快捷键全都能改。** 中文默认是楷体。
+- **tmux 状态栏有九种样子**，也能自己配，可以只换那一条，也可以换整个网页。
+- **Bubu 和 Dudu**，一只小熊一只熊猫。程序在输出它们就跑，安静了就睡觉，你打字它也敲键盘。默认不出来，在「设置 → tmux」里选。
 - **界面有中文和英文。**
 - **很轻。** 没开网页时，服务器只占一个 CPU 核心的 0.15% 左右、44 MB 内存（在一台 32 线程的台式机上实测）。
 
@@ -215,7 +221,7 @@ Safari、Firefox、真的手机和真的中文输入法还没有人手动试过�
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.4.0},
+  version = {1.5.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```

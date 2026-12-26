@@ -63,6 +63,9 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
 <p align="center"><strong>Write it in a note first, then send it to the terminal</strong></p>
 <p align="center"><img src="docs/images/notes.png" width="860" alt="Notes beside a terminal, with a list in folders on the left and the open note on the right"></p>
 
+<p align="center"><strong>Your own tmux sessions, dressed up, with a pet that types along</strong></p>
+<p align="center"><img src="docs/images/tmux.png" width="860" alt="A tmux session with three panes in the Bubu and Dudu style, with small bears and pandas along the top bar and on the status bar"></p>
+
 <table>
   <tr>
     <td width="74%" align="center"><strong>Six themes, and your saved commands on Alt+K</strong></td>
@@ -83,6 +86,7 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
 - **Real bash, not an imitation.** Your aliases, functions and history are there, and vim, htop, ssh and Claude Code work as usual.
 - **Splits, tabs and floating windows.** Drag a terminal to any edge. Name it, reorder it, find it again from any device.
 - **Your own tmux sessions too.** They appear in the sidebar, and you can attach to them, rename them or leave them alone.
+- **tmux without the prefix key.** Add, close and even out panes with one click or one shortcut, and drag the borders between them.
 - **Search** the output of a terminal, folded cards included.
 
 **Files**
@@ -103,6 +107,8 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
 **Making it yours**
 
 - **Six themes, separate Latin and Chinese fonts, and every shortcut** can be changed in Settings.
+- **Nine styles for the tmux status bar**, or one you make yourself, for the bar alone or the whole page.
+- **Bubu and Dudu**, a bear and a panda. They run while a program prints, sleep when it is quiet, and type when you type. Off until you pick them in Settings → tmux.
 - **English and Chinese** interface.
 - **Light.** With no page open, the server takes about 0.15% of one CPU core and 44 MB of memory (measured on a 32-thread desktop).
 
@@ -217,7 +223,7 @@ If WebTerm helps your work, you can cite it:
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.4.0},
+  version = {1.5.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```
