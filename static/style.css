@@ -31,8 +31,10 @@ button.danger { background: var(--red); color: #fff; }
 .tab button:hover, .group-actions button:hover { background: var(--hover); }
 /* 从右往左排。放不下的换到下一行，下一行看不见 */
 .dv-void-container { position: relative; }
+.top-row { --dv-tabs-and-actions-container-height: var(--top-row); }
 .top-pets { position: absolute; inset: 0 14px 0 6px; display: flex; flex-flow: row-reverse wrap; align-content: flex-start; align-items: flex-end; overflow: hidden; pointer-events: none; }
-.top-pets::before { content: ""; height: 48px; } .top-pets > * { flex: none; margin-bottom: 8px; pointer-events: auto; cursor: grab; touch-action: none; } .top-pets > .dragged { position: relative; z-index: 1; cursor: grabbing; }
+.top-pets::before { content: ""; height: var(--top-row); } .top-pets > * { flex: none; margin-bottom: 8px; pointer-events: auto; cursor: grab; touch-action: none; } .top-pets > .dragged { position: relative; z-index: 1; cursor: grabbing; }
+.top-pets > [data-pet=peek] { margin-bottom: 0; } /* 趴在终端的边上 */
 .top-pets span, .pet-choice span { background-repeat: no-repeat; }
 .choices .pet-choice { height: 46px; padding: 3px 8px; align-items: flex-end; border: 2px solid transparent; opacity: .5; } .choices .pet-choice[aria-pressed=true] { background: var(--button); border-color: var(--accent); opacity: 1; } .pet-tools { margin-top: 8px; } .pet-tools button:disabled { opacity: .5; }
 .group-actions { display: flex; align-items: center; gap: 2px; padding-right: 8px; height: 100%; color: var(--dim); }

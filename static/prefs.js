@@ -194,6 +194,7 @@ const SETTINGS = {
     petTypist: { label: t`谁来敲`, type: 'choice', value: 'bear', options: { bear: 'Bubu', panda: 'Dudu', both: t`两只一起` }, hint: t`只有一只敲的时候，另一只先走开，你停手了再回来`, when: (p) => p.pet === 'couple' && p.petTypes },
     // [哪一只, 和右边那只隔多少像素]，从右往左排。有哪些见 toppets.js
     topRow: { label: t`最上面那一栏`, type: 'pets', value: [['typeDudu', 0], ...['typeBubu', 'kiss', 'bamboo', 'tea', 'cookie', 'peek', 'heart', 'scarf', 'nap'].map((name) => [name, 13])], hint: t`点一下放上去，再点一下拿掉。放好以后，在最上面按住它左右拖，想放哪就放哪。`, when: (p) => skinned(p) || p.pet !== 'none' },
+    topSize: { label: t`最上面的多大`, type: 'choice', value: '2', options: { 1: t`小`, 1.5: t`中`, 2: t`大` }, hint: t`越大，最上面那一栏就越高，终端少一两行`, when: (p) => skinned(p) || p.pet !== 'none' },
   } },
   files: { title: t`文件`, items: {
     dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },

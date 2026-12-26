@@ -1747,11 +1747,29 @@ class Run:
             self.p.js(f"setPrefs({{barDeep:{deep},barInside:{much}}}).then(()=>true)")
             assert self.p.js(back) == want, (deep, much, self.p.js(back))
         self.p.js("setPrefs({barDeep:100,barInside:60}).then(()=>true)")
-        # 标签在窗口顶和终端边框的正中间，和侧栏的名字在一条线上
+        # 标签在窗口顶和终端边框的正中间。小动物越大栏越高，终端跟着让；不放的时候和侧栏的名字在一条线上
         middle = lambda q: self.p.js(f"(r=>(r.top+r.bottom)/2)(document.querySelector('{q}').getBoundingClientRect())")
-        edge = self.p.js(f"(n=>n.getBoundingClientRect().top+parseFloat(getComputedStyle(n,'::before').top))({view(name)}.element)")
-        rows_at = [middle(q) for q in (".dv-active-group .dv-active-tab .tab > span", ".dv-active-group .star", ".brand")]
-        assert all(abs(at - edge / 2) <= 1 for at in rows_at), (rows_at, edge)
+        edge = f"(n=>n.getBoundingClientRect().top+parseFloat(getComputedStyle(n,'::before').top))({view(name)}.element)"
+        for size, high in (("1", 48), ("1.5", 67), ("2", 85)):
+            self.p.js(f"setPrefs({{topSize:'{size}'}}).then(()=>true)")
+            self.p.wait(f"Math.abs({edge}-{high})<=1", f"栏高了，终端让到 {high}：" + str(self.p.js(edge)))
+            for q in (".dv-active-group .dv-active-tab .tab > span", ".dv-active-group .star"):
+                assert abs(middle(q) - high / 2) <= 1, (size, q, middle(q))
+            tall = self.p.js("document.querySelector('.top-pets [data-pet=typeDudu]').getBoundingClientRect().height")
+            assert abs(tall - 33 * float(size)) <= 1, tall
+        self.p.js("setPrefs({topRow:[]}).then(()=>true)")
+        self.p.wait(f"Math.abs({edge}-48)<=1", "不放就不占地方")
+        assert abs(middle(".brand") - 24) <= 1 and abs(middle(".dv-active-group .star") - 24) <= 1
+        self.p.js("setPrefs({topRow:DEFAULTS.topRow}).then(()=>true)")
+        # 分成上下两块，只有上面那块有
+        self.p.js("ACTIONS.below();true")
+        self.p.wait("document.querySelectorAll('.top-pets').length===2", "分成两块")
+        self.p.wait("[...document.querySelectorAll('.dv-groupview')].map(g=>[g.querySelector('.dv-tabs-and-actions-container').offsetHeight,g.querySelector('.top-pets').children.length]).join('|')==='85,10|48,0'", "只有上面有")
+        self.p.wait(f"Math.abs({edge}-85)<=1", "终端没盖住标签")
+        self.shot("top-below")
+        self.p.js("closeTab(dock.activePanel.id);true")
+        self.p.wait("document.querySelectorAll('.top-pets').length===1", "合回来")
+        self.p.js(f"openSession('{name}');true")
         # 最上面那一栏：都不动，你打字的时候电脑前的两只跟着敲，栏上那两只也是
         top = "document.querySelector('.dv-active-group .top-pets')"
         self.p.wait(f"[...{top}.querySelectorAll('img')].length===8&&[...{top}.querySelectorAll('img')].every(i=>i.naturalWidth)", "都画好了")
@@ -1783,6 +1801,7 @@ class Run:
         choice = lambda pet: f"document.querySelector('#settings [data-set=\"topRow={pet}\"]')"
         row = "prefs.topRow.map(p=>p[0]).join()"
         where = f"Object.fromEntries([...{top}.children].map(n=>[n.dataset.pet,Math.round({top}.getBoundingClientRect().right-n.getBoundingClientRect().right)]))"
+        self.p.js("setPrefs({topSize:'1'}).then(()=>true)")
         before = self.p.js(where)
         for off in ("cookie", "nap"):
             self.p.js(f"{choice(off)}.click();true")
@@ -1808,6 +1827,11 @@ class Run:
         spots = self.p.js(f"[...{top}.children].map(n=>n.getBoundingClientRect()).map(r=>[r.left,r.right])")
         assert all(b[1] <= a[0] - 12 for a, b in zip(spots, spots[1:])) and spots[0][1] <= self.p.js(f"{top}.getBoundingClientRect().right") + 1, spots
         assert self.p.js("JSON.parse(localStorage.prefs).topRow.length") == 9
+        self.p.js("setPrefs({topSize:'2'}).then(()=>true)")
+        shown = f"[...{top}.children].filter(n=>n.offsetTop<85&&n.offsetLeft>=0).length"
+        self.p.wait(f"{shown}===9", "大的也放得下" + str(self.p.js(f"[{top}.clientWidth,JSON.stringify(prefs.topRow)].join()")))
+        slide("typeDudu", -3000)
+        assert self.p.js(f"[{shown},{row}.split(',').at(-1)].join()") == "9,typeDudu", "拖到最左边，谁也没挤掉"
         assert self.p.js(f"document.activeElement==={view(name)}.term.textarea"), "拖完接着打字"
         self.shot("top-dragged")
         self.p.js("openSettings('tmux');true")

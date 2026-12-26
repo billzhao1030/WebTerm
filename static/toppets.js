@@ -3,53 +3,69 @@
 // 最上面那一栏空着的地方，坐着几只小动物。都不动，只画一次，不费 CPU。放哪几只在设置里选，放在哪直接拖。
 // 坐在电脑前的会动：你打字的时候跟着敲，按一下键动一下手，停手就歇着。
 
-const TOP_SCALE = 37 / 248; // 最高的那只（戴帽子的）有 37 像素
+const TOP_SCALE = 37 / 248; // 一倍大的时候，最高的那只（戴帽子的）有 37 像素
 const TOP_GAP = 13; // 没拖过的，隔这么远
 
 const painted = new Map(); // 每张只画一次
-function sticker(name) {
+function sticker(name, size) {
   const [, , wide, tall] = STICKERS[name].box;
-  const image = el('img', { alt: '', draggable: false, width: Math.round(wide * TOP_SCALE), height: Math.round(tall * TOP_SCALE) });
-  const key = [name, devicePixelRatio].join();
-  if (!painted.has(key)) painted.set(key, paintSvg(bubuSticker(STICKERS[name], TOP_SCALE * devicePixelRatio)));
+  const image = el('img', { alt: '', draggable: false, width: Math.round(wide * TOP_SCALE * size), height: Math.round(tall * TOP_SCALE * size) });
+  const key = [name, size, devicePixelRatio].join();
+  if (!painted.has(key)) painted.set(key, paintSvg(bubuSticker(STICKERS[name], TOP_SCALE * size * devicePixelRatio)));
   painted.get(key).then((url) => { image.src = url; });
   return image;
 }
 
-function typist(who) {
+function typist(who, size) {
   const node = el('span', { className: 'typist' });
-  const sheet = petSheet(who, Math.round(BUBU_TALL * TOP_SCALE));
+  const sheet = petSheet(who, Math.round(BUBU_TALL * TOP_SCALE * size));
   showPet(node, sheet, sheet.type[0]);
   return node;
 }
 
-function animal(kind) {
+function animal(kind, size) {
   const node = el('span');
-  const sheet = petSheet(kind, 26);
+  const sheet = petSheet(kind, 26 * size);
   showPet(node, sheet, sheet.stand[0]);
   return node;
 }
 
 // 能放的都在这里。名字存在大家的设置里，不要改
 const TOP_PETS = {
-  typeBubu: { label: t`Bubu 敲键盘`, draw: () => typist('bear') }, typeDudu: { label: t`Dudu 敲键盘`, draw: () => typist('panda') },
+  typeBubu: { label: t`Bubu 敲键盘`, draw: (size) => typist('bear', size) }, typeDudu: { label: t`Dudu 敲键盘`, draw: (size) => typist('panda', size) },
   kiss: { label: t`亲亲` }, bamboo: { label: t`啃竹子` }, tea: { label: t`喝奶茶` }, cookie: { label: t`吃饼干` }, peek: { label: t`趴着偷看` }, heart: { label: t`抱着爱心` }, scarf: { label: t`戴帽子和围巾` }, nap: { label: t`一起睡` },
-  ...Object.fromEntries(Object.entries(PIXELS).map(([kind, { label }]) => [kind, { label, draw: () => animal(kind) }])),
+  ...Object.fromEntries(Object.entries(PIXELS).map(([kind, { label }]) => [kind, { label, draw: (size) => animal(kind, size) }])),
 };
-const drawTop = (name) => TOP_PETS[name].draw?.() ?? sticker(name);
+const drawTop = (name, size) => TOP_PETS[name].draw?.(size) ?? sticker(name, size);
 const topRow = () => prefs.topRow.filter(([name]) => Object.hasOwn(TOP_PETS, name));
 
 // 从右往左放，放不下的不出来（见 style.css）
 function seat(home) {
-  home.hidden = !skinned(prefs) && prefs.pet === 'none';
+  home.hidden = !topShown() || !home.closest('.top-row');
   home.replaceChildren(...(home.hidden ? [] : topRow()).map(([name, gap]) => {
-    const node = Object.assign(drawTop(name), { title: t`${TOP_PETS[name].label}。按住左右拖，换个位置` });
+    const node = Object.assign(drawTop(name, Number(prefs.topSize)), { title: t`${TOP_PETS[name].label}。按住左右拖，换个位置` });
     node.dataset.pet = name;
     node.style.marginRight = `${gap}px`;
     return node;
   }));
 }
-const dressTop = () => document.querySelectorAll('.top-pets').forEach(seat);
+const topShown = () => (skinned(prefs) || prefs.pet !== 'none') && topRow().length > 0;
+
+// 只有挨着窗口顶的那几组标签有。它们高一些，下面的还是一般高。分屏变了就用 findTop 重新看
+function findTop(all) {
+  const ceiling = $('#dock').getBoundingClientRect().top;
+  document.querySelectorAll('.top-pets').forEach((home) => {
+    const group = home.closest('.dv-groupview');
+    const top = group.getBoundingClientRect().top - ceiling < 2;
+    if (all !== true && top === group.classList.contains('top-row')) return;
+    group.classList.toggle('top-row', top);
+    seat(home);
+  });
+}
+function dressTop() {
+  document.documentElement.style.setProperty('--top-row', topShown() ? `${Math.round(37 * prefs.topSize) + 11}px` : '48px');
+  findTop(true);
+}
 
 function placeTop(row) {
   prefs.topRow = row;
@@ -57,18 +73,28 @@ function placeTop(row) {
   dressTop();
 }
 
-// 把一只挪到离右边 right 像素的地方。spots 是每一只现在在哪：{ name, right, wide }，挨着的往两边让
-function moveTop(spots, name, right) {
+// 把一只挪到离右边 right 像素的地方。spots 是每一只现在在哪：{ name, right, wide }，挨着的往两边让。room 是一共多宽
+function moveTop(spots, name, right, room) {
   const me = spots.find((spot) => spot.name === name);
   me.right = right;
   const middle = (spot) => spot.right + spot.wide / 2;
   const row = spots.toSorted((a, b) => middle(a) - middle(b));
-  for (let i = row.indexOf(me) - 1; i >= 0; i--) row[i].right = Math.min(row[i].right, row[i + 1].right - TOP_GAP - row[i].wide);
-  let end = 0; // 右边让到头了，就一起往左
-  return row.map((spot, i) => {
-    const from = Math.round(Math.max(spot.right, i ? end + TOP_GAP : 0));
-    const gap = from - end;
-    end = from + spot.wide;
+  // 不超过 limit，一只推一只往右
+  const pushRight = (row, limit) => row.toReversed().forEach((spot) => {
+    spot.right = Math.min(spot.right, limit - spot.wide);
+    limit = spot.right - TOP_GAP;
+  });
+  pushRight(row.slice(0, row.indexOf(me)), me.right - TOP_GAP);
+  let end = -TOP_GAP;
+  for (const spot of row) { // 右边让到头了，就一起往左
+    spot.right = Math.max(spot.right, end + TOP_GAP);
+    end = spot.right + spot.wide;
+  }
+  if (row.reduce((sum, { wide }) => sum + wide + TOP_GAP, -TOP_GAP) <= room) pushRight(row, room); // 放得下就别把谁挤没了
+  end = 0;
+  return row.map((spot) => {
+    const gap = Math.round(spot.right) - end;
+    end += gap + spot.wide;
     return [spot.name, gap];
   });
 }
@@ -95,14 +121,13 @@ function dragTop(event) {
     to = Math.min(home.clientWidth - wide, Math.max(0, right + clientX - move.clientX));
     node.style.transform = `translateX(${right - to}px)`;
   };
-  node.onpointerup = () => { node.onpointermove = null; if (node.classList.contains('dragged')) placeTop(moveTop(spots, node.dataset.pet, to)); };
+  node.onpointerup = () => { node.onpointermove = null; if (node.classList.contains('dragged')) placeTop(moveTop(spots, node.dataset.pet, to, home.clientWidth)); };
   node.onpointercancel = dressTop;
 }
 
 function seatPets(group) {
   const home = el('div', { className: 'top-pets', onpointerdown: dragTop, onmousedown: (event) => event.preventDefault() }); // 光标留在终端里
   group.element.querySelector('.dv-void-container').append(home);
-  seat(home);
 }
 
 // 设置里选要哪几只
@@ -112,7 +137,7 @@ function petPicker() {
   const missing = Object.keys(TOP_PETS).filter((name) => !on.has(name));
   const button = (name) => {
     const { label } = TOP_PETS[name];
-    const node = el('button', { className: 'pet-choice', title: label, onclick: () => place(on.has(name) ? takeOff(name) : [...topRow(), [name, TOP_GAP]]) }, drawTop(name));
+    const node = el('button', { className: 'pet-choice', title: label, onclick: () => place(on.has(name) ? takeOff(name) : [...topRow(), [name, TOP_GAP]]) }, drawTop(name, 1));
     node.setAttribute('aria-label', label);
     node.setAttribute('aria-pressed', on.has(name));
     node.dataset.set = `topRow=${name}`;
@@ -136,7 +161,8 @@ function takeOff(name) {
 
 let [strokes, struckAt, pause] = [0, 0, null];
 function moveHands(typing) {
-  document.querySelectorAll('.dv-active-group .typist').forEach((node, i) => {
+  const home = document.querySelector('.dv-active-group .top-pets:not([hidden])') ?? document.querySelector('.top-pets:not([hidden])');
+  home?.querySelectorAll('.typist').forEach((node, i) => {
     node.style.backgroundPositionX = `${-node.sheet.type[typing ? 1 + (strokes + i) % 2 : 0] * node.sheet.width}px`;
   });
 }

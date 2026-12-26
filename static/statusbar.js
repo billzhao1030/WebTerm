@@ -51,8 +51,8 @@ const petFace = (kind) => {
   return face;
 };
 
-const PACE = 180; // 一倍速的时候，多少毫秒换一步
-const HOP = 2400; // 高兴多久
+const PACE = 180; // 一倍速的时候，多少毫秒挪一下。挪两下才换一次腿，这样慢，又不一顿一顿的
+const HOP = 2900; // 高兴多久
 const TYPE_PAUSE = 500; // 两下之间停这么久，手就放下来
 const TYPE = 2500; // 你停手多久，它才收起电脑
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // 系统里关了动画的，就只站着和睡
@@ -130,13 +130,14 @@ class Pet {
     if (pose === 'run') {
       if (this.x >= this.to) this.way = -1;
       if (this.x <= this.from) this.way = 1;
-      this.x += this.sheet.height / 1320 * prefs.petSpeed * beat * this.way;
+      this.x += this.sheet.height / 2640 * prefs.petSpeed * beat * this.way;
     }
     this.x = Math.min(this.to, Math.max(this.from, this.x));
-    const odd = this.step % 2;
+    const step = pose === 'run' || pose === 'hop' ? this.step >> 1 : this.step;
+    const odd = step % 2;
     const frames = (pose === 'type' && this.sheet.alone[prefs.petTypist]) || this.sheet[pose];
-    const frame = pose === 'type' ? frames[idle < TYPE_PAUSE ? 1 + this.strokes % 2 : 0] : frames[this.step % frames.length];
-    const up = pose === 'hop' ? [0, 5, 7, 5][this.step % 4] : pose === 'run' ? odd : 0;
+    const frame = pose === 'type' ? frames[idle < TYPE_PAUSE ? 1 + this.strokes % 2 : 0] : frames[step % frames.length];
+    const up = pose === 'hop' ? [0, 5, 7, 5][step % 4] : pose === 'run' ? odd : 0;
     const x = Math.round(this.x * devicePixelRatio) / devicePixelRatio; // 停在整像素上，不然会糊
     const { style, dataset } = this.element;
     style.backgroundPositionX = `${-frame * this.sheet.width}px`;
@@ -144,9 +145,9 @@ class Pet {
     dataset.pose = pose;
     dataset.odd = odd;
     dataset.way = this.way;
-    if (pose === 'run') this.home.dataset.odd = (this.step >> 3) % 2; // 星星跟着眨
+    if (pose === 'run') this.home.dataset.odd = (this.step >> 4) % 2; // 星星跟着眨
     const lively = frames.length > 1 && !calm.matches; // 站着的时候会歪歪头，眨眨眼
-    const next = { run: beat, hop: PACE, type: (idle < TYPE_PAUSE ? TYPE_PAUSE : TYPE) - idle + 5, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 200 : 1200, sleep: 1600 }[pose];
+    const next = { run: beat, hop: PACE, type: (idle < TYPE_PAUSE ? TYPE_PAUSE : TYPE) - idle + 5, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 300 : 2400, sleep: 3200 }[pose];
     if (!(calm.matches && pose === 'sleep')) this.timer = setTimeout(() => this.tick(), next);
   }
 }

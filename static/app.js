@@ -62,6 +62,7 @@ function createDock() {
       init() {},
     }),
   });
+  created.onDidLayoutChange(findTop);
   created.onDidAddPanel(renderSide);
   created.onDidRemovePanel(renderSide);
   created.onDidActivePanelChange(() => { if (activeView()?.term) lastTerm = activeView(); showOne(); readNews(); renderSide(); });
