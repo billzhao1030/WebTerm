@@ -36,16 +36,18 @@ function readStatus(line, cols) {
 
 // ---------- 小动物 ----------
 
-// 让一个节点显示这种小动物的某一张，放大 size 倍
-function showPet(node, kind, size, frame) {
-  const { url, width, height, count, pixelated } = petSheet(kind);
-  Object.assign(node.style, { width: `${width * size}px`, height: `${height * size}px`, backgroundImage: `url("${url}")`, backgroundSize: `${width * size * count}px ${height * size}px`,
-    backgroundPositionX: `${-frame * width * size}px`, imageRendering: pixelated ? 'pixelated' : '' });
+// 让一个节点显示一张图里的第几个姿势
+function showPet(node, sheet, frame) {
+  const { width, height, count, pixelated } = sheet;
+  const paint = () => { if (node.sheet === sheet) node.style.backgroundImage = `url("${sheet.url}")`; };
+  node.sheet = sheet;
+  Object.assign(node.style, { width: `${width}px`, height: `${height}px`, backgroundSize: `${width * count}px ${height}px`, backgroundPositionX: `${-frame * width}px`, imageRendering: pixelated ? 'pixelated' : '' });
+  if (sheet.url) paint(); else sheet.ready.then(paint);
 }
 
 const petFace = (kind) => {
   const face = el('span', { className: 'pet-face' });
-  showPet(face, kind, 0.8, 0);
+  showPet(face, petSheet(kind, 24), 2);
   return face;
 };
 
@@ -64,15 +66,15 @@ class Pet {
     pets.add(this);
   }
 
-  // 能走动的那一段，从 from 到 to 像素。放不下就不出来
-  place(kind, size, from, to) {
-    this.element.hidden = kind === 'none';
+  // 和栏一样高，或者再大几倍。能走动的那一段从 from 到 to 像素，放不下就不出来
+  place([from, to]) {
+    this.element.hidden = prefs.pet === 'none';
     if (this.element.hidden) return;
-    [this.sheet, this.size] = [petSheet(kind), size];
-    [this.from, this.to] = [from + 4, to - this.sheet.width * size - 4];
+    this.sheet = petSheet(prefs.pet, Math.round((this.home.clientHeight - 2) * prefs.petSize));
+    [this.from, this.to] = [from + 4, to - this.sheet.width - 4];
     this.element.hidden = this.to < this.from;
     if (this.element.hidden) return;
-    showPet(this.element, kind, size, this.sheet.stand[0]);
+    showPet(this.element, this.sheet, this.sheet.stand[0]);
     if (!this.element.parentNode) this.home.append(this.element);
     this.wake();
   }
@@ -113,21 +115,23 @@ class Pet {
     if (pose === 'run') {
       if (this.x >= this.to) this.way = -1;
       if (this.x <= this.from) this.way = 1;
-      this.x += 4 * this.size * this.way;
+      this.x += this.sheet.height / 6 * this.way;
     }
     this.x = Math.min(this.to, Math.max(this.from, this.x));
     const odd = this.step % 2;
     const frames = this.sheet[pose];
+    const frame = frames[this.step % frames.length];
     const up = pose === 'hop' ? [0, 5, 7, 5][this.step % 4] : pose === 'run' ? odd : 0;
+    const x = Math.round(this.x * devicePixelRatio) / devicePixelRatio; // 停在整像素上，不然会糊
     const { style, dataset } = this.element;
-    style.backgroundPositionX = `${-frames[this.step % frames.length] * this.sheet.width * this.size}px`;
-    style.transform = `translate(${this.x}px, ${-up}px) scaleX(${this.way})`;
+    style.backgroundPositionX = `${-frame * this.sheet.width}px`;
+    style.transform = `translate(${x}px, ${-up}px) scaleX(${this.way})`;
     dataset.pose = pose;
     dataset.odd = odd;
     dataset.way = this.way;
     if (pose === 'run') this.home.dataset.odd = (this.step >> 3) % 2; // 星星跟着眨
-    const lively = frames.length > 1 && !calm.matches; // 站着的时候会招招手
-    const next = { run: 110, hop: 110, stand: lively ? 600 : 20100 - quiet, sleep: 1600 }[pose];
+    const lively = frames.length > 1 && !calm.matches; // 站着的时候会歪歪头，眨眨眼
+    const next = { run: 110, hop: 110, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 150 : 700, sleep: 1600 }[pose];
     if (!(calm.matches && pose === 'sleep')) this.timer = setTimeout(() => this.tick(), next);
   }
 }
@@ -143,6 +147,8 @@ const inkOn = (...colors) => brightness(colors) > 0.55 ? '#3b2a33' : '#fbf6ff';
 // 给一个节点穿上皮肤。自己配的，字用深色还是浅色看底色定，怎么配都看得清
 function dressBar(node, bar) {
   Object.assign(node.dataset, { bar, pattern: bar === 'custom' ? prefs.barPattern : PATTERNS[bar] ?? 'none' });
+  if (node.dataset.pattern === 'faces') paintFaces();
+  node.style.setProperty('--bar-zoom', 1 + prefs.barHeight / 112); // 栏高了，字也大一点
   const { barFrom, barTo, barPill } = prefs;
   const ink = inkOn(barFrom, barTo);
   const mix = (part) => `color-mix(in srgb, ${ink} ${part}%, transparent)`;
@@ -150,31 +156,23 @@ function dressBar(node, bar) {
   for (const [name, value] of Object.entries(own)) node.style.setProperty(`--bar-${name}`, bar === 'custom' ? value : '');
 }
 
-// 中间没有字的那一段，给小动物跑，头像也只铺在这里。右边的字藏起来，空出来的地方也算
-function freeSpace(home, from, end) {
-  const right = home.querySelector('.right');
-  const to = right ? right.offsetLeft - 6 : end;
+// 中间没有字的那一段，给小动物跑，头像也只铺在这里
+function freeSpace(home) {
+  const [windows, right] = [home.querySelector('.windows'), home.querySelector('.right')];
+  const [from, to] = [windows.offsetLeft + windows.offsetWidth + 4, right.offsetLeft - 6];
   home.style.setProperty('--free-left', `${from}px`);
   home.style.setProperty('--free-right', `${home.clientWidth - to}px`);
   return [from, to];
 }
 
-// wide 是一格多宽，shift 是第一格离左边多远
-function paintStatus(home, session, status, wide, shift) {
-  const at = (node, from, to) => {
-    node.style.left = `${shift + from * wide}px`;
-    if (to) node.style.width = `${(to - from) * wide}px`;
-    return node;
-  };
-  // 终端里一格的宽窄是凑整过的，字照着缩，不然窗口名会被切掉一点
-  home.style.setProperty('--bar-size', `${prefs.size * Math.min(1, wide / (widthOf('0', fontFamily()) / 100 * prefs.size))}px`);
-  const { windows, title, time, date } = status;
-  const first = windows[0].from;
+// cells 是它在 tmux 那一行里占第几格到第几格，点它的时候要用
+function paintStatus(home, session, { windows, title, time, date, from, to }, cols) {
+  const at = (node, ...cells) => Object.assign(node, { cells });
   home.replaceChildren(
-    ...(prefs.barSession ? [at(el('b', { className: 'session', textContent: session, title: session }), 0, first - 1)] : []),
-    ...windows.map(({ index, name, current, ringing, zoomed, from, to }) => at(el('span', { className: `window${current ? ' current' : ''}${ringing ? ' ringing' : ''}` },
-      el('i', { textContent: index }), el('span', { textContent: name + (zoomed ? ' ⤢' : '') })), from, Math.max(to, from + 3))),
-    el('span', { className: 'right' }, ...(title && prefs.barTitle ? [el('span', { textContent: title })] : []), ...(time && prefs.barClock ? [el('b', { textContent: time, title: date })] : [])));
+    ...(prefs.barSession ? [at(el('b', { className: 'session', textContent: session, title: session }), 0, windows[0].from - 1)] : []),
+    el('span', { className: 'windows' }, ...windows.map(({ index, name, current, ringing, zoomed, from, to }) => at(el('span', { className: `window${current ? ' current' : ''}${ringing ? ' ringing' : ''}` },
+      el('i', { textContent: index }), el('span', { textContent: name + (zoomed ? ' ⤢' : '') })), from, to))),
+    at(el('span', { className: 'right' }, ...(title && prefs.barTitle ? [el('span', { textContent: title })] : []), ...(time && prefs.barClock ? [el('b', { textContent: time, title: date })] : [])), to, cols));
 }
 
 class StatusBar {
@@ -183,6 +181,7 @@ class StatusBar {
     this.element = el('div', { className: 'status-bar', hidden: true });
     this.pet = new Pet(this.element);
     view.element.append(this.element);
+    this.reserve('bottom'); // 多半在底下，先留好，省得接上以后再变一次大小
     const { term } = view;
     term.onRender(({ start, end }) => { if (start === 0 || end === term.rows - 1) this.look(); });
     term.onWriteParsed(() => { if (!this.element.hidden && prefs.pet !== 'none') this.pet.beat(); });
@@ -194,11 +193,32 @@ class StatusBar {
   pass(event) {
     if (event.shiftKey) return;
     event.preventDefault();
-    const { top, height } = this.view.screen.querySelector('.xterm-screen').getBoundingClientRect();
-    const tall = height / this.view.term.rows;
-    const { type, clientX, button, buttons, ctrlKey, altKey, metaKey, deltaX, deltaY, deltaMode } = event;
+    const { term, screen } = this.view;
+    const { left, top, width, height } = screen.querySelector('.xterm-screen').getBoundingClientRect();
+    const tall = height / term.rows;
+    let node = event.target;
+    while (node !== this.element && !node.cells) node = node.parentNode;
+    const [from, to] = node.cells ?? this.free;
+    const clientX = left + (from + to) / 2 * width / term.cols; // 栏上的字排得比 tmux 那一行松，换算回去
+    const { type, button, buttons, ctrlKey, altKey, metaKey, deltaX, deltaY, deltaMode } = event;
     const init = { bubbles: true, cancelable: true, clientX, clientY: top + (this.row + 0.5) * tall, button, buttons, ctrlKey, altKey, metaKey, deltaX, deltaY, deltaMode };
-    this.view.term.element.dispatchEvent(new event.constructor(type, init));
+    term.element.dispatchEvent(new event.constructor(type, init));
+    if (type !== 'mousedown') return;
+    // 松手也算在同一格。照实际位置发的话会落在别的格子，甚至终端外面，tmux 就乱了
+    window.addEventListener('mouseup', (up) => {
+      up.stopImmediatePropagation();
+      term.element.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+    }, { capture: true, once: true });
+  }
+
+  // 栏比一行高的那一截，从终端里让出来。side 是栏在哪一头，认不出来就不让
+  reserve(side) {
+    const { style } = this.view.element;
+    const extra = (end) => `${side === end && prefs.bar !== 'plain' ? prefs.barHeight : 0}px`;
+    const before = style.getPropertyValue('--bar-top') + style.getPropertyValue('--bar-bottom');
+    style.setProperty('--bar-top', extra('top'));
+    style.setProperty('--bar-bottom', extra('bottom'));
+    if (before && before !== extra('top') + extra('bottom')) this.view.fit();
   }
 
   // 那一行在最底下，或者最上面
@@ -212,23 +232,25 @@ class StatusBar {
     }
     if (!status) this.drawn = '';
     this.element.hidden = !status;
-    if (!status) return;
+    // tmux 在那一行问话的时候也认不出来，高度先留着。一直没认出来过，才是你自己改过样子
+    if (!status) return void (this.known || (this.giveUp ??= setTimeout(() => { if (!this.known) this.reserve(null); }, 3000)));
+    this.known = true;
+    this.reserve(this.row ? 'bottom' : 'top');
     const inner = screen.querySelector('.xterm-screen');
     const now = [status.text, session, bar, pet, this.row, term.cols, term.rows, inner.clientWidth, inner.clientHeight, screen.clientWidth, screen.clientHeight].join('|');
     if (now === this.drawn && !force) return;
     this.drawn = now;
     const [box, cells] = [element.getBoundingClientRect(), inner.getBoundingClientRect()];
     if (!cells.width) return void (this.drawn = '');
-    const [wide, tall] = [cells.width / term.cols, cells.height / term.rows];
+    const tall = cells.height / term.rows;
     const top = cells.top - box.top + this.row * tall;
     dressBar(this.element, bar);
     this.element.dataset.side = this.row ? 'bottom' : 'top';
     this.element.style.setProperty('--row', `${this.row ? box.height - top : top + tall}px`);
-    const shift = cells.left - this.element.getBoundingClientRect().left;
-    if (bar === 'plain') this.element.replaceChildren();
-    else paintStatus(this.element, session, status, wide, shift);
+    this.free = [status.from, status.to];
+    paintStatus(this.element, session, status, term.cols);
     this.element.append(this.pet.element);
-    this.pet.place(pet, Number(prefs.petSize), ...freeSpace(this.element, shift + status.from * wide, shift + status.to * wide));
+    this.pet.place(freeSpace(this.element));
   }
 }
 
@@ -238,14 +260,14 @@ function statusPreview() {
   dressBar(home, prefs.bar);
   home.dataset.side = 'bottom';
   const box = el('div', { className: 'bar-preview' }, home);
+  box.style.setProperty('--row', `${26 + Number(prefs.barHeight)}px`);
   requestAnimationFrame(() => {
     if (!home.isConnected) return;
-    const wide = 8;
-    const windows = [{ index: '0', name: 'claude', current: true, from: 7, to: 16 }, { index: '1', name: 'bash', from: 17, to: 24 }];
-    paintStatus(home, 'work', { windows, title: t`改一下状态栏`, time: '15:58', date: '' }, wide, 12);
+    const windows = [{ index: '0', name: 'claude', current: true }, { index: '1', name: 'bash' }];
+    paintStatus(home, 'work', { windows, title: t`改一下状态栏`, time: '15:58', date: '' });
     const pet = new Pet(home);
     pet.busyUntil = Infinity;
-    pet.place(prefs.pet, Number(prefs.petSize), ...freeSpace(home, 12 + 25 * wide));
+    pet.place(freeSpace(home));
   });
   return box;
 }

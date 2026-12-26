@@ -29,7 +29,7 @@ const EN = {
   '点一下右边的键，再按下你想要的组合。Esc 取消。设过的组合终端里的程序就收不到了。': 'Click a shortcut, then press the keys you want. Esc cancels. Programs in the terminal no longer receive the keys you set here.',
   '新建终端': 'New terminal', '在右边新建': 'New terminal to the right', '在下面新建': 'New terminal below', '关闭当前终端': 'Close terminal', '给当前终端改名': 'Rename terminal',
   '切到第 1–9 个': 'Go to terminal 1–9', '下一个终端': 'Next terminal', '上一个终端': 'Previous terminal',
-  '状态栏': 'Status bar', '原样': 'As it is', '跟主题': 'Match theme', '糖果': 'Candy', '星空': 'Starry night', '草地': 'Meadow', '小动物': 'Pet', '不要': 'None', '小猫': 'Cat', '柴犬': 'Shiba', '小鸭': 'Duck', '小恐龙': 'Dino', 'Bubu 和 Dudu': 'Bubu and Dudu',
+  '状态栏': 'Status bar', '原样': 'As it is', '跟主题': 'Match theme', '糖果': 'Candy', '星空': 'Starry night', '草地': 'Meadow', '小动物': 'Pet', '不要': 'None', '小猫': 'Cat', '柴犬': 'Shiba', '小鸭': 'Duck', '小恐龙': 'Dino', 'Bubu 和 Dudu': 'Bubu and Dudu', '栏有多高': 'Height of the bar', '一行': 'One row', '高一点': 'Taller', '很高': 'Tall',
   '爱心': 'Hearts', '奶茶': 'Milk tea', '竹林': 'Bamboo grove', '野餐': 'Picnic', '自己配': 'Your own', '左边的颜色': 'Colour on the left', '右边的颜色': 'Colour on the right', '当前窗口的颜色': 'Colour of the current window',
   '花纹': 'Pattern', '爪印': 'Paws', '竹子': 'Bamboo', '格子': 'Checks', '圆点': 'Dots', '星星': 'Stars', '显示会话的名字': 'Show the session name', '显示右边的标题': 'Show the title on the right', '显示时间': 'Show the clock',
   '多大': 'Size', '正好': 'Fits the bar', '大一点': 'Bigger', '很大': 'Big', '大的会高出状态栏，挡住上面一点点字': 'A bigger one stands above the bar and covers a little of the text there',

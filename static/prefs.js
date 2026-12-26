@@ -168,6 +168,7 @@ const SETTINGS = {
   } },
   tmux: { title: 'tmux', items: {
     bar: { label: t`状态栏`, type: 'choice', value: 'plain', options: { plain: t`原样`, page: t`跟主题`, bubu: t`Bubu 和 Dudu`, hearts: t`爱心`, tea: t`奶茶`, bamboo: t`竹林`, picnic: t`野餐`, candy: t`糖果`, night: t`星空`, meadow: t`草地`, custom: t`自己配` }, hint: t`你自己的 tmux 会话底下那一条。只在 WebTerm 里换样子，不改你的 tmux 设置。你在 tmux.conf 里自己改过它的话，照你的来。` },
+    barHeight: { label: t`栏有多高`, type: 'choice', value: '14', options: { 0: t`一行`, 14: t`高一点`, 28: t`很高` }, when: (p) => p.bar !== 'plain' },
     barFrom: { label: t`左边的颜色`, type: 'color', value: '#f9dfe0', when: (p) => p.bar === 'custom' },
     barTo: { label: t`右边的颜色`, type: 'color', value: '#f3d9c4', when: (p) => p.bar === 'custom' },
     barPill: { label: t`当前窗口的颜色`, type: 'color', value: '#dba88c', when: (p) => p.bar === 'custom' },

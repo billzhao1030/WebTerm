@@ -1650,7 +1650,8 @@ class Run:
         self.p.wait("!!document.querySelector('.bar-preview .right')&&!document.querySelector('.bar-preview .right b')", "时间藏起来")
         self.p.js("setPrefs({barFrom:'#f9dfe0',barTo:'#f3d9c4'}).then(()=>renderSettings())")
         self.p.wait("document.querySelector('.bar-preview .pet')?.dataset.pose==='run'", "小熊和熊猫在跑")
-        self.p.js("Promise.all(['bear','panda','couple','faces'].map(async(n)=>{const i=new Image();i.src=`/static/pets/${n}.png`;await i.decode();if(n!=='faces'&&i.width!==petSheet(n).count*DRAWN[n].width)throw Error(n+' 的宽度对不上')})).then(()=>true)")
+        self.p.js("""Promise.all(Object.keys(DRAWN).map(async(kind)=>{const s=petSheet(kind,38);await s.ready;const i=new Image();i.src=s.url;await i.decode();
+          if(i.width!==Math.round(s.width*devicePixelRatio)*s.count||i.height!==Math.round(38*devicePixelRatio))throw Error(kind+' 不是照屏幕的像素画的')})).then(()=>true)""")
         self.shot("skins-custom")
         flip("barClock")
         flip("'bar=candy'")
@@ -1666,6 +1667,26 @@ class Run:
         self.p.mouse("mouseReleased", *box, button="left", clickCount=1)
         self.p.wait(f"{words}==='window:0 claude|window current:1 看 日志'", "换过去了")
         assert self.p.js(f"document.activeElement==={view(name)}.term.textarea")
+        # 栏可以高一点：终端少几行，tmux 跟着变，点窗口名照样换
+        rows = lambda: int(tmux("list-clients", "-t", "工作", "-F", "#{client_height}", sock=OUT) or 0)
+        tall = {}
+        for high in (0, 28):
+            self.p.js(f"setPrefs({{barHeight:'{high}'}}).then(()=>true)")
+            self.p.wait(f"!{bar}.hidden&&{view(name)}.element.style.getPropertyValue('--bar-bottom')==='{high}px'", "高度改了")
+            until = time.time() + 5
+            while rows() != self.p.js(f"{view(name)}.term.rows"):
+                assert time.time() < until, "tmux 的行数没跟上"
+                time.sleep(0.05)
+            self.p.wait(f"!{bar}.hidden&&Math.abs({bar}.offsetHeight-{high}-30)<10", "栏的高度跟上了")
+            tall[high] = rows()
+        assert tall[28] < tall[0], tall
+        for i, now in ((0, "window current:0 claude|window:1 看 日志"), (1, "window:0 claude|window current:1 看 日志")):
+            time.sleep(0.4)  # 隔得太近 tmux 会当成双击，不换窗口
+            box = self.p.js(f"(r=>[r.x+r.width/2,r.y+3])({bar}.querySelectorAll('.window')[{i}].getBoundingClientRect())")
+            self.p.mouse("mousePressed", *box, button="left", buttons=1, clickCount=1)
+            self.p.mouse("mouseReleased", *box, button="left", clickCount=1)
+            self.p.wait(f"{words}==='{now}'", "栏高了也能点")
+        self.p.js("setPrefs({barHeight:'14'}).then(()=>true)")
         # 有输出就跑，停了就站住，久了睡觉，点一下会跳
         tmux("send-keys", "-t", "工作", "for i in $(seq 40); do echo $i; sleep 0.1; done", "Enter", sock=OUT)
         self.p.wait(f"{pet}.element.dataset.pose==='run'", "跑起来")
@@ -1690,6 +1711,11 @@ class Run:
         self.shot("skin-top")
         tmux("set", "-g", "status-left", "我的 #S ", sock=OUT)
         self.p.wait(f"{bar}.hidden", "自己改过的照你的来", 20)
+        tmux("new-session", "-d", "-s", "别的", "bash --norc", sock=OUT)
+        self.p.wait(f"!!{side('tmux:别的')}", "侧栏里有", 8)
+        self.p.js("openSession('tmux:别的');true")
+        self.p.wait(state_is("tmux:别的", "open"), "接上")
+        self.p.wait(f"{view('tmux:别的')}.element.style.getPropertyValue('--bar-bottom')==='0px'", "认不出来的不留空", 8)
 
     def t42_pane_borders(self):
         """自己 tmux 里的分格：不用正好按在线上，也能拖。"""

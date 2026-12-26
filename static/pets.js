@@ -128,7 +128,7 @@ const PIXELS = {
   },
 };
 
-function pixelSheet({ body, legs, sleep, colors }) {
+function pixelSheet({ body, legs, sleep, colors }, tall) {
   const frames = [...legs.map((pair) => [...body, ...pair]), sleep];
   const [width, height] = [body[0].length, sleep.length];
   const canvas = el('canvas', { width: width * frames.length, height });
@@ -138,26 +138,43 @@ function pixelSheet({ body, legs, sleep, colors }) {
     paint.fillStyle = colors[dot];
     paint.fillRect(frame * width + x, y, 1, 1);
   })));
-  return { url: canvas.toDataURL(), width: width * 2, height: height * 2, count: frames.length, pixelated: true, run: [0, 1], hop: [0, 1], stand: [2], sleep: [3] };
+  const zoom = Math.max(1, Math.round(tall / height)); // 整倍地放大，像素才方正
+  return { url: canvas.toDataURL(), width: width * zoom, height: height * zoom, count: frames.length, pixelated: true, run: [0, 1], hop: [0, 1], stand: [2], sleep: [3] };
 }
 
-// ---------- 画的：Bubu 和 Dudu ----------
+// ---------- 画的：Bubu 和 Dudu，见 bubu.js ----------
 
-// 每张图七个姿势并排：迈一步、再迈一步、站着、歪头、高兴、再高兴、睡着。每个姿势 120 高，width 是多宽
-const DRAWN = {
-  bear: { label: 'Bubu', width: 102 },
-  panda: { label: 'Dudu', width: 102 },
-  couple: { label: t`Bubu 和 Dudu`, width: 181 },
-};
+const DRAWN = { bear: { label: 'Bubu' }, panda: { label: 'Dudu' }, couple: { label: t`Bubu 和 Dudu` } };
+const FRAMES = ['stepA', 'stepB', 'stand', 'tilt', 'blink', 'joyA', 'joyB', 'sleep'];
 
-function drawnSheet(kind) {
-  const height = 26;
-  return { url: `/static/pets/${kind}.png`, width: DRAWN[kind].width * height / 120, height, count: 7, run: [0, 1], stand: [2, 2, 3, 3], hop: [4, 5], sleep: [6] };
+// SVG 照屏幕的实际像素画成位图。直接用 SVG 的话，每走一步浏览器都要重画一遍
+async function paintSvg(svg) {
+  const image = new Image();
+  image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const canvas = el('canvas', { width: image.naturalWidth, height: image.naturalHeight });
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return canvas.toDataURL();
+}
+
+function drawnSheet(kind, tall) {
+  const dots = Math.round(tall * devicePixelRatio);
+  const wide = Math.round(dots * BUBU_KINDS[kind].wide / BUBU_TALL);
+  const sheet = { url: '', width: wide / devicePixelRatio, height: dots / devicePixelRatio, count: FRAMES.length, run: [0, 2, 1, 2], stand: [2, 2, 2, 4, 2, 3, 3, 3], blink: 4, hop: [5, 6], sleep: [7] };
+  sheet.ready = paintSvg(bubuSvg(kind, FRAMES, wide, dots)).then((url) => { sheet.url = url; });
+  return sheet;
 }
 
 const PETS = { ...DRAWN, ...PIXELS };
-const sheets = new Map(); // 每种只画一次
-function petSheet(kind) {
-  if (!sheets.has(kind)) sheets.set(kind, DRAWN[kind] ? drawnSheet(kind) : pixelSheet(PIXELS[kind]));
-  return sheets.get(kind);
+const sheets = new Map(); // 每种每个大小只画一次
+function petSheet(kind, tall) {
+  const key = [kind, tall, devicePixelRatio].join();
+  if (!sheets.has(key)) sheets.set(key, DRAWN[kind] ? drawnSheet(kind, tall) : pixelSheet(PIXELS[kind], tall));
+  return sheets.get(key);
 }
+
+// 底纹里的头像，用到了才画
+let faces;
+const paintFaces = () => {
+  faces ??= paintSvg(bubuFaces(3)).then((url) => document.documentElement.style.setProperty('--faces', `url("${url}")`));
+};
