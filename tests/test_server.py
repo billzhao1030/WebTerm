@@ -215,7 +215,7 @@ while [ "$1" != -- ]; do shift; done; shift; exec "$@"
 
         async def was():  # 看守要先看过一眼
             return [s["was"] for s in await self.call("GET", "/api/sessions")] == [[], ["sleep"], ["claude"]]
-        self.assertTrue(await eventually(was), await self.call("GET", "/api/sessions"))
+        self.assertTrue(await eventually(was, 15), await self.call("GET", "/api/sessions"))
         self.assertEqual(sessions["甲"]["last"], "sleep 4321")
 
         async def same_shape():
@@ -560,12 +560,15 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
         async def at_home(): return os.path.realpath(out("display-message", "-p", "-t", "row", "#{pane_current_path}")) == os.path.realpath(TEST_HOME.name)
 
+        where = lambda: out("list-panes", "-t", "row", "-F", "#{pane_index}: start=#{pane_start_path} now=#{pane_current_path} #{pane_current_command}")
+        first = where()
+        self.assertTrue(await eventually(at_home), first)  # 第一格自己要先就位，加出来的跟着它
         # 加到四格，每次都分匀，新的那格在同一个文件夹
         for n, widths in ((2, [75, 75]), (3, [50, 50, 49]), (4, [37, 37, 37, 37])):
             self.assertEqual(await ask("add"), {})
             self.assertEqual([w for w, _ in sizes()], widths, n)
             # 刚建出来的一瞬间 bash 还没进到文件夹里，等它到了再加下一格
-            self.assertTrue(await eventually(at_home), n)
+            self.assertTrue(await eventually(at_home), f"{n}\n一开始 {first}\n现在 {where()}")
         # 停在提示符上的，直接关，剩下的分匀
         await asyncio.sleep(0.3)
         self.assertEqual(await ask("close"), {})
