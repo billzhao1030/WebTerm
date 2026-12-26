@@ -127,6 +127,7 @@ const EN = {
   '打开一个终端，这里就显示它所在的文件夹。': 'Open a terminal to see its folder here.', '这个文件夹是空的': 'This folder is empty',
   '下载': 'Download', '打包下载': 'Download as .tar.gz', '下载不了：没有权限，或者已经不在了': 'Cannot download: no permission, or it is no longer there', '正在打包「{}」，边打包边下载': 'Packing “{}” while it downloads',
   '删除「{}」？': 'Delete “{}”?', '会移到系统的回收站。': 'It goes to the system trash.',
+  '删除文件夹「{}」？': 'Delete the folder “{}”?', '里面的东西也一起删，会移到系统的回收站。': 'Everything inside goes with it to the system trash.',
 
   // 常用命令
   '常用命令': 'Saved commands', '存进常用命令': 'Save this command', '存进常用命令了': 'Saved', '常用命令里已经有它了': 'Already saved', '起个名字': 'Name it', '先点一个终端': 'Click a terminal first',
@@ -189,7 +190,7 @@ const EN = {
   '选中就复制': 'Copy on select', '用鼠标选好文字，松手就复制了，不用再按 Ctrl+C': 'Selecting text with the mouse copies it, with no need for Ctrl+C',
   '名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。': 'Names that start with a dot, such as .config. The eye at the top right of the file panel does the same.',
   '排序': 'Sort', '按名字': 'By name', '最近改过的在前': 'Newest first', '大的在前': 'Largest first', '文件夹排在前面': 'Folders first',
-  '删除前先问': 'Ask before deleting', '不问的话，删完几秒内也能撤销，东西在系统的回收站里。': 'Without it, you can still undo for a few seconds, and things stay in the system trash.',
+  '删除前先问': 'Ask before deleting', '关掉就直接删。几秒内还能撤销，东西在系统的回收站里。': 'Off means things are deleted at once. You can still undo for a few seconds, and they stay in the system trash.',
   '提醒': 'Notices', '提醒我': 'Notify me', '在侧栏标一个橙点，标题上写个数。你正看着的那个终端不提醒。': 'An orange dot in the sidebar and a count in the title. Not for the terminal you are looking at.',
   '什么时候': 'When', '都提醒': 'Both', '只在 Claude Code、Codex 等我时': 'Only when Claude Code or Codex waits', '只在命令跑完时': 'Only when a command finishes',
   '命令跑了多久才算': 'Commands longer than', '10 秒': '10 seconds', '1 分钟': '1 minute', '5 分钟': '5 minutes',

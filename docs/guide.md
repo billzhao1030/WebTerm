@@ -137,7 +137,7 @@ Open it with Files at the bottom left or Alt+E (⌘E in the Mac app).
 
 #### New folder and delete
 
-Right-click a file or folder in the Files panel, or click its ⋯. The button at the top of the panel makes a folder where the terminal is. Deleting, also with the Delete key, moves things to the system trash (`~/.local/share/Trash`), and you can click Undo for a few seconds. The trash is never emptied for you, so files there still take up space.
+Right-click a file or folder in the Files panel, or click its ⋯. The button at the top of the panel makes a folder where the terminal is. Deleting, also with the Delete key, asks first, then moves things to the system trash (`~/.local/share/Trash`), and you can click Undo for a few seconds. The trash is never emptied for you, so files there still take up space.
 
 #### Upload
 
@@ -170,7 +170,7 @@ Click Settings at the bottom left. Changes apply at once, and each device keeps 
 - **Appearance**: language (English, Chinese, or Match browser), theme (six choices, including one that follows the system with a day and a night theme of your choice), accent colour, density, corner radius, what the second line of a sidebar entry shows, and whether the sidebar shows the load.
 - **Fonts**: separate choices for Latin and Chinese text, or the name of any font installed on the device; size, weight, line height and ligatures.
 - **Terminal**: where new terminals start, when output folds, how long you can undo a close, times on cards, copy on select, and the cursor.
-- **Files**: hidden files, sort order, folders first, and whether to ask before deleting.
+- **Files**: hidden files, sort order, folders first, and whether to ask before deleting, which is on unless you turn it off.
 - **Notices**: which events count, how long a command must run, warnings when memory, VRAM or a disk is nearly full or when the GPU stops after a long run, and an optional sound, which also works on http addresses.
 - **Shortcuts**: click one and press the new keys. If they were already in use, the other action loses them.
 - **Access**: the addresses other devices can open, and changing the password. From the server itself, the old password is not needed.

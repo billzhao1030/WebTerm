@@ -326,11 +326,13 @@ async function makeFolder(folder) {
   row.scrollIntoView({ block: 'nearest' });
 }
 
-// 挪进系统的回收站，所以不用先问，点错了能撤销
+// 先问一句，焦点在「取消」上，手快按了回车也不会删。删了是挪进系统的回收站，还能撤销
 async function trash(path) {
   if (inside(place.cwd, path)) return toast(t`终端正在这个文件夹里，先 cd 到别处再删`, { ms: 5000 });
   const name = path.split('/').at(-1);
-  if (prefs.askDelete && await ask(t`删除「${name}」？`, t`会移到系统的回收站。`, [['end', t`删除`, 'danger'], ['cancel', t`取消`]]) !== 'end') return;
+  const folder = nodeAt(path)?.classList.contains('dir');
+  const question = folder ? [t`删除文件夹「${name}」？`, t`里面的东西也一起删，会移到系统的回收站。`] : [t`删除「${name}」？`, t`会移到系统的回收站。`];
+  if (prefs.confirmDelete && await ask(...question, [['end', t`删除`, 'danger'], ['cancel', t`取消`]]) !== 'end') return;
   try {
     const { kept } = await api('POST', '/api/trash', { path });
     if (peeking && inside(peeking, path)) hideFile();

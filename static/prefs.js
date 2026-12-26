@@ -166,7 +166,8 @@ const SETTINGS = {
     dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
     sort: { label: t`排序`, type: 'choice', value: 'name', options: { name: t`按名字`, newest: t`最近改过的在前`, size: t`大的在前` } },
     foldersFirst: { label: t`文件夹排在前面`, type: 'toggle', value: true },
-    askDelete: { label: t`删除前先问`, type: 'toggle', value: false, hint: t`不问的话，删完几秒内也能撤销，东西在系统的回收站里。` },
+    // 1.4 以前叫 askDelete，默认不问，而且「不问」已经存在每台设备上了。换个名字，大家才都从「先问」开始
+    confirmDelete: { label: t`删除前先问`, type: 'toggle', value: true, hint: t`关掉就直接删。几秒内还能撤销，东西在系统的回收站里。` },
   } },
   news: { title: t`提醒`, items: {
     notify: { label: t`提醒我`, type: 'toggle', value: true, hint: t`在侧栏标一个橙点，标题上写个数。你正看着的那个终端不提醒。` },
