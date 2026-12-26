@@ -38,6 +38,18 @@ const EN = {
   '要带上 ⌃ ⌥ ⌘，或者用 F1–F12，不然没法打字了': 'Include ⌃, ⌥ or ⌘, or use F1–F12, so that you can still type',
   '要带上 Ctrl 或 Alt，或者用 F1–F12，不然没法打字了': 'Include Ctrl or Alt, or use F1–F12, so that you can still type',
 
+  // 设置 · 访问
+  '访问': 'Access', '正在读取…': 'Loading…', '别的设备': 'Other devices', '打开的地址': 'Addresses', '密码': 'Password',
+  '现在只有这台电脑自己能打开，不用密码。想从别的设备或 Tailscale 打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan（Mac 上是 mac/autostart.sh on --lan）。': 'Only this computer can open it now, without a password. To open it from other devices or over Tailscale, run ./autostart.sh on --lan on the computer with WebTerm (mac/autostart.sh on --lan on a Mac).',
+  '在别的设备的浏览器里打开。证书是自己签的，第一次会有警告，选择继续就行。': 'Open one in a browser on another device. The certificate is self-signed, so the browser warns you the first time. Choose to continue.',
+  '旧密码': 'Current password', '新密码': 'New password', '再输一次': 'New password again', '改密码': 'Change password', '随机生成一个': 'Generate one',
+  '新密码至少 {} 个字符': 'Use at least {} characters', '两次输的新密码不一样': 'The new passwords do not match',
+  '密码改好了。别的设备要用新密码重新登录': 'Password changed. Other devices have to log in again with the new one',
+  '在这台电脑上改，不用输旧密码。改完以后，别的设备都要用新密码重新登录。': 'On this computer you do not need the current password. Afterwards, every other device has to log in again with the new one.',
+  '改完以后，别的设备都要用新密码重新登录，这一台不用。': 'Afterwards, every other device has to log in again with the new one. This one stays logged in.',
+  '没有设密码：能连到这台电脑的设备都能进来。': 'There is no password: any device that can reach this computer can get in.',
+  '密码由 Port Board 统一管理，去那边改。': 'The password is managed by Port Board. Change it there.',
+
   // 设置 · App
   '现在连着 {}': 'Connected to {}', '换一台电脑…': 'Switch computer…', '现在就是 App 窗口。': 'You are using the app window.',
   'Mac、Windows、Linux 都有安装包：': 'Installers for Mac, Windows and Linux: ', '去下载': 'Download',

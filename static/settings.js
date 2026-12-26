@@ -21,11 +21,12 @@ systemDark.addEventListener('change', () => { if (prefs.theme === 'auto') setPre
 const settingsDialog = $('#settings');
 let settingsPage = 'look';
 
-const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, app: 'App', help: t`帮助` };
+const PAGES = { look: t`外观`, font: t`字体`, term: t`终端`, files: t`文件`, news: t`提醒`, snippets: t`常用命令`, keys: t`快捷键`, access: t`访问`, app: 'App', help: t`帮助` };
 
 function openSettings(page = settingsPage === 'help' ? 'look' : settingsPage) { // 帮助有自己的问号按钮
   settingsPage = page;
   renderSettings();
+  if (page === 'access') loadAccess();
   if (page === 'snippets') loadSnippets().then(() => { if (settingsPage === 'snippets') renderSettings(); }, toastError);
   if (!settingsDialog.open) settingsDialog.showModal();
 }
@@ -40,7 +41,7 @@ function renderSettings() {
     button.setAttribute('aria-current', page === settingsPage);
     return button;
   }));
-  const body = settingsPage === 'keys' ? keysPage() : settingsPage === 'snippets' ? snippetsPage() : settingsPage === 'app' ? appPage() : settingsPage === 'help' ? helpPage() : itemsPage(SETTINGS[settingsPage].items);
+  const body = settingsPage === 'keys' ? keysPage() : settingsPage === 'snippets' ? snippetsPage() : settingsPage === 'access' ? accessPage() : settingsPage === 'app' ? appPage() : settingsPage === 'help' ? helpPage() : itemsPage(SETTINGS[settingsPage].items);
   settingsDialog.replaceChildren(nav, el('section', {}, el('h3', { textContent: PAGES[settingsPage] }), ...body),
     el('button', { className: 'done', textContent: '×', title: t`关闭`, onclick: () => settingsDialog.close() }));
   settingsDialog.querySelector('section').scrollTop = top;
@@ -195,6 +196,77 @@ function appPage() {
     el('ol', {}, ...steps.map((text) => el('li', { textContent: text }))),
     el('p', { className: 'hint', textContent: t`下载的那个 App 里，⌘T、⌘W 这类平时被浏览器占着的键也能用。` }),
     sharing(),
+  ];
+}
+
+// ---------- 访问：从哪些地址能打开，密码 ----------
+
+let access = null; // /api/access 给的
+
+function loadAccess() {
+  return api('GET', '/api/access').then((got) => { access = got; if (settingsPage === 'access' && settingsDialog.open) renderSettings(); }, toastError);
+}
+
+function randomPassword() {
+  const letters = 'abcdefghjkmnpqrstuvwxyz23456789'; // 和 login.py 一样，没有容易看错的 i l o 0 1
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [0, 4, 8, 12].map((at) => Array.from(bytes.slice(at, at + 4), (b) => letters[b % letters.length]).join('')).join('-');
+}
+
+function passwordForm() {
+  const field = (autocomplete) => el('input', { type: 'password', autocomplete, spellcheck: false, required: true });
+  const current = field('current-password');
+  const fresh = field('new-password');
+  const again = field('new-password');
+  const line = (label, input) => el('label', { className: 'field' }, el('span', { textContent: label }), input);
+  const form = el('form', { className: 'password-form' },
+    ...(access.local ? [] : [line(t`旧密码`, current)]),
+    line(t`新密码`, fresh),
+    line(t`再输一次`, again),
+    el('div', { className: 'choices' },
+      el('button', { type: 'submit', className: 'primary', textContent: t`改密码` }),
+      el('button', { type: 'button', textContent: t`随机生成一个`, onclick: () => {
+        fresh.value = again.value = randomPassword();
+        fresh.type = again.type = 'text'; // 生成的要让你看见、记下来
+        fresh.select();
+      } })));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (fresh.value.length < access.min) return toast(t`新密码至少 ${access.min} 个字符`);
+    if (fresh.value !== again.value) return toast(t`两次输的新密码不一样`);
+    const button = form.querySelector('[type=submit]');
+    button.disabled = true;
+    try {
+      await api('POST', '/api/password', { current: current.value, new: fresh.value });
+      form.reset();
+      fresh.type = again.type = 'password';
+      toast(t`密码改好了。别的设备要用新密码重新登录`, { ms: 5000 });
+    } catch (error) {
+      toastError(error);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return form;
+}
+
+function accessPage() {
+  if (!access) return [el('p', { className: 'hint', textContent: t`正在读取…` })];
+  const row = (title, ...body) => el('div', { className: 'item' }, el('label', { textContent: title }), el('div', {}, ...body));
+  const hint = (text) => el('p', { className: 'hint', textContent: text });
+  if (!access.login) {
+    return [row(t`别的设备`, hint(t`现在只有这台电脑自己能打开，不用密码。想从别的设备或 Tailscale 打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan（Mac 上是 mac/autostart.sh on --lan）。`))];
+  }
+  const addresses = access.addresses.map(({ url, tailscale }) => el('div', { className: 'address' },
+    el('code', { textContent: url }), ...(tailscale ? [el('span', { className: 'hint', textContent: 'Tailscale' })] : []),
+    el('button', { textContent: t`复制`, onclick: () => copyText(url) })));
+  const password = access.login === 'password'
+    ? [passwordForm(), hint(access.local ? t`在这台电脑上改，不用输旧密码。改完以后，别的设备都要用新密码重新登录。` : t`改完以后，别的设备都要用新密码重新登录，这一台不用。`)]
+    : access.login === 'none' ? [hint(t`没有设密码：能连到这台电脑的设备都能进来。`)]
+      : [hint(t`密码由 Port Board 统一管理，去那边改。`)];
+  return [
+    row(t`打开的地址`, ...addresses, hint(t`在别的设备的浏览器里打开。证书是自己签的，第一次会有警告，选择继续就行。`)),
+    row(t`密码`, ...password),
   ];
 }
 

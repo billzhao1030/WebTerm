@@ -204,6 +204,52 @@ async def log_in(request):
     return response
 
 
+def is_local(request):
+    return ipaddress.ip_address(request.get_extra_info("sockname")[0]).is_loopback
+
+
+async def show_access(request):
+    """设置里「访问」那一页要的：怎么登录，从哪些地址能打开。"""
+    gate = request.app[LOGIN]
+    kind = None if gate is None else "none" if isinstance(gate, login.Nobody) else "password" if isinstance(gate, login.Password) else "portboard"
+    port = request.get_extra_info("sockname")[1]
+    found = []
+    if gate:
+        for address in await asyncio.to_thread(login.addresses):
+            tail = ipaddress.ip_address(address) in TAILNET
+            if gate.tailnet or not tail:
+                found.append({"url": f"https://{address}:{port}/", "tailscale": tail})
+    return web.json_response({"login": kind, "local": is_local(request), "min": login.PASSWORD_MIN, "addresses": found})
+
+
+async def change_password(request):
+    """在设置里换密码。这台电脑自己（回环）不用输旧密码，和它本来就不用登录一样；从别的设备来要输对旧密码。"""
+    gate = request.app[LOGIN]
+    if not isinstance(gate, login.Password) or isinstance(gate, login.Nobody):
+        raise web.HTTPConflict(text=say("现在没有用 WebTerm 自己的密码", "WebTerm is not using its own password"))
+    try:
+        body = json.loads(await request.read())
+        current, new = body.get("current", ""), body["new"]
+        if not isinstance(current, str) or not isinstance(new, str) or len(current) > 1000 or len(new) > 1000:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise web.HTTPBadRequest(text=say("要有新密码", "A new password is needed"))
+    if len(new) < login.PASSWORD_MIN:
+        raise web.HTTPBadRequest(text=say(f"新密码至少 {login.PASSWORD_MIN} 个字符", f"Use at least {login.PASSWORD_MIN} characters"))
+    local = is_local(request)
+    if not local:
+        token = await gate.attempt(current, request.remote)  # 和登录一样：错了等一秒，排队的太多就拒绝
+        if token is None:
+            raise web.HTTPTooManyRequests(text=say("试的人太多了，等一会儿再来", "Too many attempts, try again in a moment"))
+        if not token:
+            raise web.HTTPForbidden(text=say("旧密码不对", "The current password is wrong"))
+    await asyncio.to_thread(gate.set, new)
+    response = web.Response(status=204)
+    if not local:  # 签名的钥匙换了，别的设备都要重新登录，这一台接着用
+        response.set_cookie(gate.COOKIE, gate.issue(), max_age=gate.AGE, secure=True, httponly=True, samesite="Lax")
+    return response
+
+
 async def response_headers(request, response):
     response.headers["X-Frame-Options"] = "DENY"
     if not request.path.startswith("/static/vendor/"):
@@ -1600,6 +1646,8 @@ def make_app(own_socket, outside_socket, state_dir, gate=None):
     app.router.add_delete("/api/notes/{key}", remove_note)
     app.router.add_get("/api/monitor", show_monitor)
     app.router.add_get("/api/load", show_load)
+    app.router.add_get("/api/access", show_access)
+    app.router.add_post("/api/password", change_password)
     for name in ("layout", "prefs", "snippets"):  # 布局；公用的设置；常用命令
         app.router.add_get(f"/api/{name}", get_saved(name))
         app.router.add_put(f"/api/{name}", put_saved(name))

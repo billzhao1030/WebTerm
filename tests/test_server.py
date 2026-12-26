@@ -679,7 +679,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn((await self.look("/api/restore", kept=kept))[0], (400, 409), kept)
             self.assertEqual([p.name for p in (trash / "info").iterdir()], ["a.txt.trashinfo"])  # 没删成的不留痕迹
 
-    @unittest.skipUnless(os.stat("/dev/shm").st_dev != os.stat("/tmp").st_dev, "要有第二个盘")
+    @unittest.skipUnless(os.path.exists("/dev/shm") and os.stat("/dev/shm").st_dev != os.stat("/tmp").st_dev, "要有第二个盘")
     async def test_trash_on_another_disk(self):
         mine = Path(f"/dev/shm/.Trash-{os.getuid()}")
         before = set(mine.glob("*/*"))
@@ -1267,6 +1267,46 @@ class PasswordTest(unittest.IsolatedAsyncioTestCase):
         async with aiohttp.ClientSession() as plain:
             async with plain.get(self.base.replace("https", "http") + "/", allow_redirects=False) as r:
                 self.assertEqual((r.status, r.headers["Location"]), (307, self.base + "/"))
+
+    async def test_change_password_in_settings(self):
+        password = re.search(r"Password: (\S+)", self.command("--lan", "--login", "password", "--check"))[1]
+        self.start("--login", "password")
+        phone, laptop = self.visitor(), self.visitor()
+        for http in (phone, laptop):
+            self.assertEqual(await self.status(http, "POST", "/login", json={"password": password}), 204)
+        async with phone.get("/api/access") as r:
+            access = await r.json()
+        self.assertEqual((access["login"], access["local"]), ("password", False))
+        self.assertIn(self.base + "/", [a["url"] for a in access["addresses"]])
+
+        # 从别的设备改：要旧密码，新密码不能太短，Origin 要对
+        self.assertEqual(await self.status(phone, "POST", "/api/password", json={"new": "新的密码 12345"}), 403)
+        self.assertEqual(await self.status(phone, "POST", "/api/password", json={"current": "x", "new": "新的密码 12345"}), 403)
+        self.assertEqual(await self.status(phone, "POST", "/api/password", json={"current": password, "new": "short"}), 400)
+        self.assertEqual(await self.status(phone, "POST", "/api/password", json={"current": password, "new": 1}), 400)
+        self.assertEqual(await self.status(phone, "POST", "/api/password", json={"current": password, "new": "新的密码 12345"},
+                                           headers={"Origin": "https://evil.example.com"}), 403)
+        self.assertEqual(await self.status(phone, "POST", "/api/password", json={"current": password, "new": "新的密码 12345"}), 204)
+        self.assertEqual(await self.status(phone, "GET", "/api/sessions"), 200)  # 改的这台接着用
+        self.assertEqual(await self.status(laptop, "GET", "/api/sessions"), 401)  # 别的要重新登录
+        self.assertEqual(await self.status(laptop, "POST", "/login", json={"password": password}), 403)
+        self.assertEqual(await self.status(laptop, "POST", "/login", json={"password": "新的密码 12345"}), 204)
+
+        # 这台电脑自己不用旧密码，和它本来就不用登录一样
+        local = f"http://127.0.0.1:{self.port}"
+        async with aiohttp.ClientSession(local, headers={"Origin": local}) as here:
+            async with here.get("/api/access") as r:
+                self.assertTrue((await r.json())["local"])
+            self.assertEqual(await self.status(here, "POST", "/api/password", json={"new": "本机改的 67890"}), 204)
+        self.assertEqual(await self.status(laptop, "GET", "/api/sessions"), 401)
+        self.assertEqual(await self.status(laptop, "POST", "/login", json={"password": "本机改的 67890"}), 204)
+
+    async def test_password_cannot_change_without_one(self):
+        self.start("--login", "none")
+        http = self.visitor()
+        async with http.get("/api/access") as r:
+            self.assertEqual((await r.json())["login"], "none")
+        self.assertEqual(await self.status(http, "POST", "/api/password", json={"new": "whatever 12345"}), 409)
 
     async def test_tailscale_address_works_too(self):
         tailnet = next((a for a in server.login.addresses() if a.startswith("100.")), None)

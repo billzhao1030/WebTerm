@@ -82,12 +82,16 @@ class Password:
         try:
             async with turn:
                 if await asyncio.to_thread(self.matches, password):
-                    expires = str(int(time.time()) + self.AGE)
-                    return f"{expires}.{self._sign(expires)}"
+                    return self.issue()
                 await asyncio.sleep(1)
                 return ""
         finally:
             self.waiting -= 1
+
+    def issue(self):
+        """一张新的登录凭证。换了密码以后，换密码的那台设备拿它接着用，不用重新登录。"""
+        expires = str(int(time.time()) + self.AGE)
+        return f"{expires}.{self._sign(expires)}"
 
     def _sign(self, expires):
         return hmac.new(bytes.fromhex(self._load()["key"]), expires.encode(), hashlib.sha256).hexdigest()
