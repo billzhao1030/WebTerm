@@ -71,7 +71,7 @@ const bubuHeart = (x, y, size) => `<path transform="translate(${x} ${y}) scale($
 const bubuHead = (who, look, x, y, turn, tall) => {
   const { mid } = LOOKS[who], size = tall / 140, line = Math.max(0, 1.4 / size - 4.4);
   const { fur, cheek, cheeks } = LOOKS[who], [edge, inside] = BUBU[who].head;
-  return `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${size}) translate(${-mid} -122)"><path d="${edge}" fill="${INK}" stroke-width="${line}"/><path d="${inside}" fill="${fur}" stroke="none"/><g clip-path="url(#${who})" fill="${cheek}" stroke="none">${cheeks.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="14.2"/>`).join('')}</g>${who === 'bear' ? `<path d="${LOOKS.bear.chin}" fill="none" stroke-width="${4.4 + line}"/>` : ''}<path d="${inside}" fill="none" stroke-width="${line}"/>${bubuFace(who, look, line)}</g>`;
+  return `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${size}) translate(${-mid} -122)"><path d="${edge}" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="${line + 2 / size}"/><path d="${edge}" fill="${INK}" stroke-width="${line}"/><path d="${inside}" fill="${fur}" stroke="none"/><g clip-path="url(#${who})" fill="${cheek}" stroke="none">${cheeks.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="14.2"/>`).join('')}</g>${who === 'bear' ? `<path d="${LOOKS.bear.chin}" fill="none" stroke-width="${4.4 + line}"/>` : ''}<path d="${inside}" fill="none" stroke-width="${line}"/>${bubuFace(who, look, line)}</g>`;
 };
 
 const bubuClips = () => `<defs>${['bear', 'panda'].map((who) => `<clipPath id="${who}"><path d="${BUBU[who].head[1]}"/></clipPath>`).join('')}</defs>`;

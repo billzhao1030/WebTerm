@@ -832,7 +832,7 @@ class Run:
             self.p.wait("document.querySelector('#settings').open", "设置打开")
             self.p.click("#settings [data-page=look]")
             self.p.click(f"#settings [data-set='lang={lang}']")
-            self.p.wait(f"document.documentElement.lang.startsWith('{lang}')&&!!document.querySelector('#settings[open]')", f"换成 {lang}，还停在设置里")
+            self.p.wait(f"document.documentElement?.lang.startsWith('{lang}')&&!!document.querySelector('#settings[open]')", f"换成 {lang}，还停在设置里")
         assert self.p.js("document.documentElement.lang") == "zh-CN", "跟随浏览器"
         pick("en")
         for page in ("look", "font", "term", "files", "news", "keys", "app", "help"):
@@ -1630,14 +1630,14 @@ class Run:
         # 在设置里选
         self.p.js("openSettings('tmux');true")
         self.p.wait("!!document.querySelector('.bar-preview .window.current')", "有样子看")
-        self.p.click("#settings [data-set='bar=candy']")
-        self.p.click("#settings [data-set='pet=cat']")
-        self.p.wait("document.querySelector('.bar-preview .pet')?.dataset.pose==='run'", "预览里在跑")
-        self.shot("skins-settings")
-        # 自己配：颜色、花纹、显示什么，预览马上跟着变
         def flip(what):
             self.p.js(f"document.querySelector({json.dumps(f'#settings [data-set={what}]')}).scrollIntoView({{block:'center'}});true")
             self.p.click(f"#settings [data-set={what}]")
+        flip("'bar=candy'")
+        flip("'pet=cat'")
+        self.p.wait("document.querySelector('.bar-preview .pet')?.dataset.pose==='run'", "预览里在跑")
+        self.shot("skins-settings")
+        # 自己配：颜色、花纹、显示什么，预览马上跟着变
         flip("'bar=custom'")
         flip("'pet=couple'")
         self.p.js("(n=>{n.value='#102030';n.dispatchEvent(new Event('change'))})(document.querySelector('#settings [data-set=barFrom]'));true")
@@ -1653,6 +1653,15 @@ class Run:
         self.p.js("""Promise.all(Object.keys(DRAWN).map(async(kind)=>{const s=petSheet(kind,38);await s.ready;const i=new Image();i.src=s.url;await i.decode();
           if(i.width!==Math.round(s.width*devicePixelRatio)*s.count||i.height!==Math.round(38*devicePixelRatio))throw Error(kind+' 不是照屏幕的像素画的')})).then(()=>true)""")
         self.shot("skins-custom")
+        # 跑得多快：滑块一动，预览里马上变
+        pace = "(async()=>{const p=[...pets].find(p=>p.home.isConnected&&p.home.closest('.bar-preview'));p.x=p.from;p.way=1;const a=p.x;await new Promise(r=>setTimeout(r,900));return (p.x-a)*(p.way)})()"
+        speeds = []
+        for speed in ("0.4", "2"):
+            self.p.js(f"(n=>{{n.value='{speed}';n.dispatchEvent(new Event('input'));n.dispatchEvent(new Event('change'))}})(document.querySelector('#settings [data-set=petSpeed]'));true")
+            self.p.wait(f"prefs.petSpeed==={speed}&&[...pets].some(p=>p.home.isConnected&&p.home.closest('.bar-preview')&&p.element.dataset.pose==='run')", "速度改了")
+            speeds.append(self.p.js(pace))
+        assert speeds[1] > speeds[0] * 2.5, speeds
+        self.p.js("setPrefs({petSpeed:1}).then(()=>renderSettings())")
         flip("barClock")
         flip("'bar=candy'")
         flip("'pet=cat'")
@@ -1672,7 +1681,7 @@ class Run:
         tall = {}
         for high in (0, 28):
             self.p.js(f"setPrefs({{barHeight:'{high}'}}).then(()=>true)")
-            self.p.wait(f"!{bar}.hidden&&{view(name)}.element.style.getPropertyValue('--bar-bottom')==='{high}px'", "高度改了")
+            self.p.wait(f"!{bar}.hidden&&{view(name)}.element.style.getPropertyValue('--bar-bottom')==='{high + 7}px'", "高度改了")
             until = time.time() + 5
             while rows() != self.p.js(f"{view(name)}.term.rows"):
                 assert time.time() < until, "tmux 的行数没跟上"
@@ -1687,6 +1696,39 @@ class Run:
             self.p.mouse("mouseReleased", *box, button="left", clickCount=1)
             self.p.wait(f"{words}==='{now}'", "栏高了也能点")
         self.p.js("setPrefs({barHeight:'14'}).then(()=>true)")
+        # Alt+数字按栏上的号换窗口，下一个还没有的号就新建；Alt+左右键挨个换；终端里收不到这些键
+        def press(code, key, vk):
+            time.sleep(0.05)
+            self.p.cdp("Input.dispatchKeyEvent", type="rawKeyDown", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=ALT)
+            self.p.cdp("Input.dispatchKeyEvent", type="keyUp", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=ALT)
+        at = lambda n, why: self.p.wait(f"!{bar}.hidden&&{bar}.querySelector('.window.current i')?.textContent==='{n}'", why)
+        for n in (0, 1, 2, 0):
+            press(f"Digit{n}", str(n), 48 + n)
+            at(n, f"Alt+{n}")
+        assert self.p.js(f"{bar}.querySelectorAll('.window').length") == 3, "2 号是新建的"
+        press("ArrowRight", "ArrowRight", 39); at(1, "Alt+右")
+        press("ArrowLeft", "ArrowLeft", 37); at(0, "Alt+左")
+        press("ArrowLeft", "ArrowLeft", 37); at(2, "到头了就绕回去")
+        press("Digit8", "8", 56)
+        self.p.wait("document.querySelector('#toast')?.innerText.includes('下一个是 3 号')", "隔着空号的不新建")
+        assert len(tmux("list-windows", "-t", "工作", sock=OUT).split("\n")) == 4, "没有多出来"
+        self.p.click(".status-bar:not([hidden]) .add"); at(3, "加号")
+        tmux("kill-window", "-t", "工作:3", sock=OUT); tmux("kill-window", "-t", "工作:2", sock=OUT)
+        press("Digit1", "1", 49); at(1, "回到 1 号")
+        self.p.wait(f"{bar}.querySelectorAll('.window').length===2", "关掉了")
+        # 缝：栏的上边比 tmux 那一行低一点，盖住的地方是终端的底色
+        gap = self.p.js(f"(b=>{{const c={view(name)}.screen.querySelector('.xterm-screen').getBoundingClientRect(),r={view(name)}.term.rows;return b.getBoundingClientRect().top-(c.bottom-c.height/r)}})({bar})")
+        assert 6 <= gap <= 8, gap
+        # 皮肤铺到终端四周、整个网站；终端里面不变
+        look = "[getComputedStyle(document.querySelector('#side')).backgroundColor,getComputedStyle(document.querySelector('.term')).backgroundColor,getComputedStyle(document.documentElement).getPropertyValue('--term')]"
+        looks = {}
+        for wide in ("bar", "around", "all"):
+            self.p.js(f"setPrefs({{bar:'bubu',barWide:'{wide}'}}).then(()=>true)")
+            looks[wide] = self.p.js(look)
+            self.shot(f"skin-wide-{wide}")
+        pink = "rgb(251, 225, 226)"
+        assert pink not in looks["bar"] and looks["around"][0] != pink and looks["around"][1] == pink and looks["all"][:2] == [pink, pink], looks
+        assert len({v[2] for v in looks.values()}) == 1, looks
         # 有输出就跑，停了就站住，久了睡觉，点一下会跳
         tmux("send-keys", "-t", "工作", "for i in $(seq 40); do echo $i; sleep 0.1; done", "Enter", sock=OUT)
         self.p.wait(f"{pet}.element.dataset.pose==='run'", "跑起来")

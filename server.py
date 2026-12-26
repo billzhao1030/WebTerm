@@ -435,6 +435,21 @@ class Tmux:
         pane = (await self.run("split-window", "-h", "-P", "-F", "#{pane_id}", "-t", f"{session['id']}:", "-c", "#{pane_current_path}")).strip()
         await self.even_panes(pane, pick=lambda tree: splits.row_of(tree, pane), kinds="h")
 
+    async def go_window(self, session, act, index):
+        """换到第 index 号窗口，正好是下一个还没有的号就新建。中间隔着空号的多半是按错了，不动，告诉你下一个是几号。"""
+        at = f"{session['id']}:"
+        have = [int(n) for n in (await self.run("list-windows", "-t", at, "-F", "#{window_index}")).split()]
+        if act in ("next", "previous"):
+            if len(have) > 1:
+                await self.run(f"{act}-window", "-t", at)
+        elif act == "go" and index in have:
+            await self.run("select-window", "-t", f"{at}{index}")
+        elif act == "add" or index <= max(have) + 1:
+            await self.run("new-window", "-t", at if act == "add" else f"{at}{index}", "-c", "#{pane_current_path}")
+        else:
+            return {"free": max(have) + 1}
+        return {}
+
     async def close_pane(self, session, sure=None):
         """关掉正用着的那一格，剩下的分匀。有程序在跑，或者关了它窗口也没了，就先不动，返回要问的事；问过了把窗格编号传进来。"""
         out = await self.run("list-panes", "-s", "-t", session["id"], "-F", "#{pane_id}\t#{window_active}#{pane_active}\t#{pane_pid}\t#{window_panes}\t#{session_windows}\t#{window_layout}")
@@ -1442,6 +1457,22 @@ async def change_panes(request):
     return web.json_response({})
 
 
+async def change_window(request):
+    """你自己 tmux 里的窗口：换到第几号、下一个、上一个、新建。"""
+    try:
+        body = json.loads(await request.read())
+        address, act, index = body["session"], body["do"], body.get("index")
+        if not isinstance(address, str) or not address.startswith(OUTSIDE) or act not in ("go", "next", "previous", "add") or (act == "go" and (type(index) is not int or not 0 <= index <= 9)):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise web.HTTPBadRequest(text=say("要有 tmux 会话的名字，和 go、next、previous、add 里的一个", "A tmux session and one of go, next, previous or add are needed"))
+    tmux, name = request.app[ENGINE].locate(address)
+    session = await tmux.find(name)
+    if session is None:
+        raise web.HTTPNotFound(text=say("这个终端不在了", "This terminal is gone"))
+    return web.json_response(await tmux.go_window(session, act, index))
+
+
 async def get_history(request):
     return web.json_response(await asyncio.to_thread(history))
 
@@ -1723,6 +1754,7 @@ def make_app(own_socket, outside_socket, state_dir, gate=None):
     app.router.add_put("/api/order", arrange_sessions)
     app.router.add_post("/api/search", search)
     app.router.add_post("/api/panes", change_panes)
+    app.router.add_post("/api/windows", change_window)
     app.router.add_get("/api/notes", show_notes)
     app.router.add_put("/api/notes/{key}", put_note)
     app.router.add_delete("/api/notes/{key}", remove_note)

@@ -73,7 +73,8 @@ const narrow = matchMedia('(max-width: 700px)'); // 手机，见 phone.js；宽�
 
 const desktop = window.webtermApp; // 在桌面 App 里才有，见 app/preload.js
 
-// 写法：修饰键按 Ctrl Alt Shift Meta 的顺序，再加物理按键（event.code）。Digit# 代表 1–9
+// 写法：修饰键按 Ctrl Alt Shift Meta 的顺序，再加物理按键（event.code）。Digit# 代表数字键。
+// tmux 为真的，只在你自己的 tmux 会话在前面时才管用，这时候比别的先算；所以可以和别的用同一个键
 const KEYS = {
   new: { label: t`新建终端`, key: 'Alt+KeyN' },
   right: { label: t`在右边新建`, key: 'Alt+Backslash' },
@@ -94,6 +95,9 @@ const KEYS = {
   notes: { label: t`打开白板，再按回到终端`, key: 'Alt+KeyJ' },
   newNote: { label: t`新建白板`, key: 'Alt+Shift+KeyJ' },
   monitor: { label: t`打开系统监控`, key: '' },
+  window: { label: t`tmux 里切到几号窗口，没有就新建`, key: 'Alt+Digit#', tmux: true },
+  nextWindow: { label: t`tmux 里下一个窗口`, key: 'Alt+ArrowRight', tmux: true },
+  previousWindow: { label: t`tmux 里上一个窗口`, key: 'Alt+ArrowLeft', tmux: true },
   // Chrome 自己占着 Alt+Shift 加 N、I、T、A，网页拦不住
   addPane: { label: t`tmux 里加一格，自动等分`, key: 'Alt+Shift+KeyD' },
   closePane: { label: t`tmux 里关掉这一格，自动等分`, key: 'Alt+Shift+KeyC' },
@@ -118,7 +122,7 @@ function chordOf(event) {
 }
 
 const KEY_NAMES = { Backslash: '\\', BracketRight: ']', BracketLeft: '[', Equal: '=', Minus: '−', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Backquote: '`',
-  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: t`空格`, Escape: 'Esc', Enter: t`回车`, 'Digit#': '1–9' };
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: t`空格`, Escape: 'Esc', Enter: t`回车`, 'Digit#': t`数字` };
 function chordLabel(chord) {
   const parts = chord.split('+');
   const key = parts.pop();
@@ -131,6 +135,8 @@ function chordLabel(chord) {
 const WEIGHTS = { 300: t`细`, 400: t`常规`, 500: t`中等`, 600: t`半粗`, 700: t`粗` };
 const pick = (table, page) => Object.fromEntries(Object.entries(table).filter(([, theme]) => theme.page === page));
 const labels = (table) => Object.fromEntries(Object.entries(table).map(([key, { label }]) => [key, label]));
+
+const skinned = ({ bar }) => bar !== 'plain' && bar !== 'page';
 
 // type：choice 选一个；range 拖动；toggle 开关；text 填字。when 不成立时不显示
 const SETTINGS = {
@@ -168,6 +174,8 @@ const SETTINGS = {
   } },
   tmux: { title: 'tmux', items: {
     bar: { label: t`状态栏`, type: 'choice', value: 'plain', options: { plain: t`原样`, page: t`跟主题`, bubu: t`Bubu 和 Dudu`, hearts: t`爱心`, tea: t`奶茶`, bamboo: t`竹林`, picnic: t`野餐`, candy: t`糖果`, night: t`星空`, meadow: t`草地`, custom: t`自己配` }, hint: t`你自己的 tmux 会话底下那一条。只在 WebTerm 里换样子，不改你的 tmux 设置。你在 tmux.conf 里自己改过它的话，照你的来。` },
+    barWide: { label: t`用在哪`, type: 'choice', value: 'all', options: { bar: t`只有状态栏`, around: t`终端四周`, all: t`整个网站` }, hint: t`终端里面的颜色不变`, when: (p) => skinned(p) },
+    barInk: { label: t`花纹有多浓`, type: 'range', value: 80, min: 20, max: 100, step: 5, unit: '%', when: (p) => skinned(p) },
     barHeight: { label: t`栏有多高`, type: 'choice', value: '14', options: { 0: t`一行`, 14: t`高一点`, 28: t`很高` }, when: (p) => p.bar !== 'plain' },
     barFrom: { label: t`左边的颜色`, type: 'color', value: '#f9dfe0', when: (p) => p.bar === 'custom' },
     barTo: { label: t`右边的颜色`, type: 'color', value: '#f3d9c4', when: (p) => p.bar === 'custom' },
@@ -177,6 +185,7 @@ const SETTINGS = {
     barTitle: { label: t`显示右边的标题`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
     barClock: { label: t`显示时间`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
     pet: { label: t`小动物`, type: 'choice', value: 'none', options: { none: t`不要`, bear: 'Bubu', panda: 'Dudu', couple: t`Bubu 和 Dudu`, cat: t`小猫`, shiba: t`柴犬`, duck: t`小鸭`, dino: t`小恐龙` }, hint: t`终端在忙它就跑，忙完了跳一跳，安静了就睡觉。点它一下试试。` },
+    petSpeed: { label: t`跑多快`, type: 'range', value: 1, min: 0.4, max: 3, step: 0.2, unit: t` 倍`, when: (p) => p.pet !== 'none' },
     petSize: { label: t`多大`, type: 'choice', value: '1', options: { 1: t`正好`, 1.4: t`大一点`, 1.9: t`很大` }, hint: t`大的会高出状态栏，挡住上面一点点字`, when: (p) => p.pet !== 'none' },
   } },
   files: { title: t`文件`, items: {
@@ -253,16 +262,38 @@ const hasFont = (name) => {
 
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
 
+// 自己配的皮肤铺到页面上：底色从栏的两个颜色来，重点色从当前窗口的颜色来，调到在底色上看得清为止
+function ownColors(dark) {
+  const read = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mix = (a, b, part) => a.map((v, i) => Math.round(v * part + b[i] * (1 - part)));
+  const light = (rgb) => rgb.map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0.05);
+  const [from, to, pill] = [prefs.barFrom, prefs.barTo, prefs.barPill].map(read);
+  const tint = dark ? mix(pill, [21, 22, 26], 0.16) : mix(mix(from, to, 0.5), [255, 255, 255], 0.65);
+  let key = pill;
+  for (let part = 1; part >= 0; part -= 0.05) {
+    key = mix(pill, dark ? [255, 255, 255] : [0, 0, 0], part);
+    if (Math.max(light(key), light(tint)) / Math.min(light(key), light(tint)) >= 4.8) break;
+  }
+  return { tint: `rgb(${tint})`, key: `rgb(${key})` };
+}
+
 function paintPage() {
   const root = document.documentElement;
   const { page, colors } = theme();
   Object.assign(root.dataset, { page, theme: themeName(), density: prefs.density });
+  // 状态栏的皮肤铺到整个页面，颜色在 style.css 里
+  const wide = skinned(prefs) ? prefs.barWide : 'bar';
+  Object.assign(root.dataset, { skin: wide === 'bar' ? '' : prefs.bar, wide });
   root.classList.toggle('ligatures', prefs.ligatures);
   root.classList.toggle('stamps', prefs.stamp);
   const set = (name, value) => value === null ? root.style.removeProperty(name) : root.style.setProperty(name, value);
   set('--term', colors.background);
   set('--text', colors.foreground);
   set('--accent', prefs.accent === 'theme' ? null : page === 'dark' ? `color-mix(in srgb, ${accent()} 65%, white)` : accent());
+  const { tint, key } = prefs.bar === 'custom' && wide !== 'bar' ? ownColors(page === 'dark') : { tint: null, key: null };
+  set('--tint', tint);
+  set('--key', key);
+  set('--ink', prefs.barInk / 100);
   set('--mono', fontFamily());
   set('--weight', prefs.weight);
   set('--wide', `${widthOf('中', fontFamily()) / 100}em`); // 一个汉字的宽度，卡片靠它把汉字撑到正好两格，表格才对得齐

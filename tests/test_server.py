@@ -527,6 +527,28 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(name, names)
             self.assertIn(name + "k", names)
 
+    async def test_windows(self):
+        out = lambda *args: tmux(*args, sock=OUTSIDE_SOCKET).stdout.strip()
+        out("new-session", "-d", "-s", "win", "-c", TEST_HOME.name)
+        now = lambda: out("list-windows", "-t", "win", "-F", "#{window_index}#{?window_active,*,}").split()
+        async def ask(act, index=None, status=200, name="tmux:win"):
+            async with self.http.post("/api/windows", json={"session": name, "do": act, "index": index}) as r:
+                self.assertEqual(r.status, status, await r.text())
+                return await r.json() if status == 200 else await r.text()
+        async def at_home(): return os.path.realpath(out("display-message", "-p", "-t", "win", "#{pane_current_path}")) == os.path.realpath(TEST_HOME.name)
+
+        self.assertTrue(await eventually(at_home))
+        self.assertEqual(await ask("next"), {})  # 只有一个，没处可换
+        self.assertEqual(await ask("go", 1), {})  # 下一个还没有的号：新建，在同一个文件夹
+        self.assertEqual(now(), ["0", "1*"])
+        self.assertTrue(await eventually(at_home))
+        self.assertEqual(await ask("go", 5), {"free": 2})
+        self.assertEqual(now(), ["0", "1*"])
+        for act, index, want in (("go", 0, ["0*", "1"]), ("next", None, ["0", "1*"]), ("next", None, ["0*", "1"]), ("previous", None, ["0", "1*"]), ("add", None, ["0", "1", "2*"])):
+            self.assertEqual(await ask(act, index), {})
+            self.assertEqual(now(), want, act)
+        await ask("go", 10, 400), await ask("go", None, 400), await ask("no", 1, 400), await ask("next", name="t1", status=400), await ask("next", name="tmux:nope", status=404)
+
     async def test_panes_add_close_even(self):
         out = lambda *args: tmux(*args, sock=OUTSIDE_SOCKET).stdout.strip()
         out("new-session", "-d", "-s", "row", "-x", "151", "-y", "41", "-c", TEST_HOME.name)

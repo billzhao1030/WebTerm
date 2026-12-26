@@ -112,10 +112,11 @@ class Pet {
     const quiet = now - Math.max(this.busyUntil, this.hopUntil);
     const pose = quiet > 20000 ? 'sleep' : quiet > 0 || calm.matches ? 'stand' : now < this.hopUntil ? 'hop' : 'run';
     this.step++;
+    const beat = 110 / Math.min(1.5, Math.max(0.6, prefs.petSpeed)); // 换一步要多久。再快就靠步子迈大，不多费 CPU
     if (pose === 'run') {
       if (this.x >= this.to) this.way = -1;
       if (this.x <= this.from) this.way = 1;
-      this.x += this.sheet.height / 6 * this.way;
+      this.x += this.sheet.height / 6 * prefs.petSpeed * beat / 110 * this.way;
     }
     this.x = Math.min(this.to, Math.max(this.from, this.x));
     const odd = this.step % 2;
@@ -131,7 +132,7 @@ class Pet {
     dataset.way = this.way;
     if (pose === 'run') this.home.dataset.odd = (this.step >> 3) % 2; // 星星跟着眨
     const lively = frames.length > 1 && !calm.matches; // 站着的时候会歪歪头，眨眨眼
-    const next = { run: 110, hop: 110, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 150 : 700, sleep: 1600 }[pose];
+    const next = { run: beat, hop: 110, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 150 : 700, sleep: 1600 }[pose];
     if (!(calm.matches && pose === 'sleep')) this.timer = setTimeout(() => this.tick(), next);
   }
 }
@@ -156,6 +157,9 @@ function dressBar(node, bar) {
   for (const [name, value] of Object.entries(own)) node.style.setProperty(`--bar-${name}`, bar === 'custom' ? value : '');
 }
 
+// 皮肤用在整个网站的时候，侧栏底下也有花纹。页面的颜色见 paintPage
+const dressPage = () => dressBar(document.querySelector('.wallpaper'), document.documentElement.dataset.wide === 'all' ? prefs.bar : 'plain');
+
 // 中间没有字的那一段，给小动物跑，头像也只铺在这里
 function freeSpace(home) {
   const [windows, right] = [home.querySelector('.windows'), home.querySelector('.right')];
@@ -168,10 +172,12 @@ function freeSpace(home) {
 // cells 是它在 tmux 那一行里占第几格到第几格，点它的时候要用
 function paintStatus(home, session, { windows, title, time, date, from, to }, cols) {
   const at = (node, ...cells) => Object.assign(node, { cells });
+  const key = (index) => index <= 9 && keyFor('window') ? chordLabel(keyFor('window').replace('#', index)) : '';
+  const add = el('span', { className: 'add', textContent: '+', title: t`新建一个窗口`, onmousedown: (event) => { event.preventDefault(); event.stopPropagation(); changeWindow('add'); } });
   home.replaceChildren(
     ...(prefs.barSession ? [at(el('b', { className: 'session', textContent: session, title: session }), 0, windows[0].from - 1)] : []),
-    el('span', { className: 'windows' }, ...windows.map(({ index, name, current, ringing, zoomed, from, to }) => at(el('span', { className: `window${current ? ' current' : ''}${ringing ? ' ringing' : ''}` },
-      el('i', { textContent: index }), el('span', { textContent: name + (zoomed ? ' ⤢' : '') })), from, to))),
+    el('span', { className: 'windows' }, ...windows.map(({ index, name, current, ringing, zoomed, from, to }) => at(el('span', { className: `window${current ? ' current' : ''}${ringing ? ' ringing' : ''}`, title: [name, key(index)].filter(Boolean).join('  ') },
+      el('i', { textContent: index }), el('span', { textContent: name + (zoomed ? ' ⤢' : '') })), from, to)), add),
     at(el('span', { className: 'right' }, ...(title && prefs.barTitle ? [el('span', { textContent: title })] : []), ...(time && prefs.barClock ? [el('b', { textContent: time, title: date })] : [])), to, cols));
 }
 
@@ -213,8 +219,9 @@ class StatusBar {
 
   // 栏比一行高的那一截，从终端里让出来。side 是栏在哪一头，认不出来就不让
   reserve(side) {
+    const GAP = 7; // 和终端之间留的缝，style.css 里的 --gap
     const { style } = this.view.element;
-    const extra = (end) => `${side === end && prefs.bar !== 'plain' ? prefs.barHeight : 0}px`;
+    const extra = (end) => `${side === end && prefs.bar !== 'plain' ? Number(prefs.barHeight) + GAP : 0}px`;
     const before = style.getPropertyValue('--bar-top') + style.getPropertyValue('--bar-bottom');
     style.setProperty('--bar-top', extra('top'));
     style.setProperty('--bar-bottom', extra('bottom'));
@@ -260,7 +267,7 @@ function statusPreview() {
   dressBar(home, prefs.bar);
   home.dataset.side = 'bottom';
   const box = el('div', { className: 'bar-preview' }, home);
-  box.style.setProperty('--row', `${26 + Number(prefs.barHeight)}px`);
+  box.style.setProperty('--row', `${33 + Number(prefs.barHeight)}px`);
   requestAnimationFrame(() => {
     if (!home.isConnected) return;
     const windows = [{ index: '0', name: 'claude', current: true }, { index: '1', name: 'bash' }];

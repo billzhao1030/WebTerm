@@ -22,6 +22,26 @@ async function changePanes(act) {
   refreshSessions({ quiet: true });
 }
 
+// ---------- 换窗口 ----------
+
+const tmuxInFront = () => {
+  const view = dock.activePanel?.view.content;
+  return view?.state === 'open' && !isPage(view.name) && !isOwn(view.name) ? view : null;
+};
+
+// act 是 go、next、previous、add，index 是状态栏上写的那个号
+async function changeWindow(act, index) {
+  const view = tmuxInFront();
+  if (!view) return;
+  try {
+    const { free } = await api('POST', '/api/windows', { session: view.name, do: act, index });
+    if (free !== undefined) toast(t`没有 ${index} 号窗口。想新建的话，下一个是 ${free} 号。`);
+  } catch (error) {
+    toastError(error);
+  }
+  focusActive();
+}
+
 // ---------- 拖分隔线 ----------
 
 // 你自己 tmux 里的左右、上下分格：分隔线只有一个字符宽，很难按准。这里把能抓的范围加宽，鼠标移上去会变样子。
