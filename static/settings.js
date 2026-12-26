@@ -7,6 +7,7 @@ async function setPrefs(change) {
   savePrefs();
   paintPage();
   dressPage();
+  dressTop();
   dock.updateOptions({ theme: dockTheme() });
   renderSide();
   showHidden();
@@ -364,6 +365,7 @@ function record(event) {
 }
 
 dressPage();
+dressTop();
 
 document.addEventListener('keydown', (event) => {
   if (recording) return record(event);

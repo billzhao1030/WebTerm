@@ -20,17 +20,21 @@ const BUBU = {
 const INK = '#4a2420';
 // eyes 是两只眼睛和嘴在哪，cheeks 是脸蛋，mid 是身子的中线
 const LOOKS = {
-  bear: { fur: '#dca68c', cheek: '#fbc687', eyes: [[63.8, 142.6], [116.6, 138.6], [90.8, 143]], cheeks: [[42.6, 163.2], [141.4, 156.8]], mid: 85, chin: 'M25 174.400C36 183.5 54 187 72 186.600S126 181 146 169.3' },
-  panda: { fur: '#fff', cheek: '#ffc1bc', eyes: [[171.8, 140], [229.4, 143.4], [200.4, 143]], cheeks: [[148.4, 157], [249.6, 162.2]], mid: 217, chin: 'M153 177.400C172 184 192 186.4 212 187.200S258 184 277 172.4' },
+  bear: { fur: '#dca68c', cheek: '#fbc687', eyes: [[63.8, 142.6], [116.6, 138.6], [90.8, 143]], cheeks: [[42.6, 163.2], [141.4, 156.8]], mid: 85, chin: 'M25 174.4C36 183.5 54 187 72 186.6S126 181 146 169.3' },
+  panda: { fur: '#fff', cheek: '#ffc1bc', eyes: [[171.8, 140], [229.4, 143.4], [200.4, 143]], cheeks: [[148.4, 157], [249.6, 162.2]], mid: 217, chin: 'M153 177.4C172 184 192 186.4 212 187.2S258 184 277 172.4' },
 };
 
 // 头歪几度、身子翻不翻面（翻一下就换了条腿）、什么表情
 const POSES = {
   stepA: { tilt: -3, look: 'open' }, stepB: { tilt: 3, turned: true, look: 'open' },
   stand: { tilt: 0, look: 'open' }, tilt: { tilt: 5, look: 'open' }, blink: { tilt: 0, look: 'blink' },
-  joyA: { tilt: -2, look: 'happy' }, joyB: { tilt: 2, turned: true, look: 'happy' }, sleep: { asleep: true, look: 'asleep' },
+  joyA: { tilt: -2, look: 'happy' }, joyB: { tilt: 2, turned: true, look: 'happy' },
+  snackA: { tilt: 0, look: 'munch', holds: { bear: 'cookie', panda: 'bamboo' } }, snackB: { tilt: 3, look: 'munch', holds: { bear: 'cookie', panda: 'bamboo' } },
+  kiss: { tilt: 6, look: 'kiss' }, shy: { tilt: 5, look: 'shy' }, drink: { tilt: -3, look: 'munch', holds: { panda: 'tea' } },
+  hug: { tilt: -4, look: 'shine', holds: { panda: 'heart' }, wears: 'flower' }, warm: { tilt: 3, look: 'wink', wears: 'scarf' }, sleep: { asleep: true, look: 'asleep' },
+  typeA: { tilt: -1.5, look: 'down', holds: { bear: 'typeA', panda: 'typeA' } }, typeB: { tilt: 1.5, look: 'down', holds: { bear: 'typeB', panda: 'typeB' } }, rest: { tilt: 0, look: 'open', holds: { bear: 'rest', panda: 'rest' } },
 };
-const TURNED = { stepA: 'stepB', stepB: 'stepA', joyA: 'joyB', joyB: 'joyA' }; // 两只一起走，脚步错开
+const TURNED = { stepA: 'stepB', stepB: 'stepA', joyA: 'joyB', joyB: 'joyA', snackA: 'snackB', snackB: 'snackA' }; // 两只一起走，脚步错开
 
 function bubuFace(who, look, line) {
   const { eyes: [left, right, [mx, my]] } = LOOKS[who];
@@ -41,16 +45,43 @@ function bubuFace(who, look, line) {
     blink: () => thin(each((x, y) => `M${x - 6.5} ${y + 1}h13`)),
     happy: () => thin(each((x, y) => `M${x - 7.5} ${y + 3}Q${x} ${y - 9} ${x + 7.5} ${y + 3}`)),
     asleep: () => thin(each((x, y) => `M${x - 7.5} ${y - 1}Q${x} ${y + 9} ${x + 7.5} ${y - 1}`)),
-  }[look]();
-  if (look === 'asleep') return eyes + thin(`M${mx - 8} ${my + 3}q4 7 8 1q4 6 8-1`);
+    wink: () => `<circle cx="${left[0]}" cy="${left[1]}" r="6.8" fill="${INK}" stroke-width="${line}"/>` + thin(`M${right[0] - 7.5} ${right[1] + 2}Q${right[0]} ${right[1] - 9} ${right[0] + 7.5} ${right[1] + 2}`),
+    shy: () => thin(`M${left[0] - 6} ${left[1] - 6}l11 6-11 6M${right[0] + 6} ${right[1] - 6}l-11 6 11 6`),
+    shine: () => each((x, y) => `<circle cx="${x}" cy="${y}" r="9.5" fill="${INK}" stroke-width="${line}"/><g fill="#fff" stroke="none"><circle cx="${x - 3}" cy="${y - 3.5}" r="3.8"/><circle cx="${x + 3.5}" cy="${y + 4}" r="2"/></g>`),
+  };
+  eyes.down = () => each((x, y) => `<circle cx="${x + 1.5}" cy="${y + 4}" r="6.8" fill="${INK}" stroke-width="${line}"/>`);
+  eyes.munch = eyes.kiss = eyes.happy;
+  if (look === 'kiss') return eyes.kiss() + thin(`M${mx - 1} ${my + 3}q8 1 1 6q7 2-1 7`);
+  if (look === 'munch' || look === 'shy' || look === 'down') return eyes[look]() + thin(`M${mx - 8} ${my + 3}q4 7 8 1q4 6 8-1`);
+  if (look === 'asleep') return eyes.asleep() + thin(`M${mx - 8} ${my + 3}q4 7 8 1q4 6 8-1`);
   const [lips, tongue] = BUBU[who].mouth;
-  return `${eyes}<path d="${lips}" fill="${INK}" stroke-width="${line * 0.6}"/><path d="${tongue}" fill="#ff8a99" stroke="none"/>`;
+  return `${eyes[look]()}<path d="${lips}" fill="${INK}" stroke-width="${line * 0.6}"/><path d="${tongue}" fill="#ff8a99" stroke="none"/>`;
 }
+
+// 手里拿的、身上戴的。draw(图形, 颜色, 线宽) 画一块，hand 是抱着东西的那只手
+const THINGS = {
+  cookie: (draw, hand) => draw('path d="M74 172a22 22 0 1 0 45-3q-6 3-9-3q-7 4-11-2q-6 5-11 0q-4 6-14 8z"', '#d79a5b') + [[84, 182], [97, 176], [108, 183], [94, 189]].map(([x, y]) => draw(`circle cx="${x}" cy="${y}" r="2.2"`, INK, 0)).join('') + hand(70, 184) + hand(123, 181),
+  bamboo: (draw, hand) => `<g transform="translate(208 172) rotate(-24)">${draw('path d="M46-4Q56-26 80-24Q74-4 50 2z"', '#6fb457')}${draw('path d="M40 6Q58 22 78 14Q66-2 46-2z"', '#86c76b')}${draw('rect x="-44" y="-8" width="94" height="16" rx="6"', '#9ed67c')}${draw('path d="M-14-8v16M18-8v16"', 'none', 3)}</g>` + hand(184, 190) + hand(236, 172),
+  tea: (draw, hand) => draw('path d="M204 160L214 192"', 'none', 9) + draw('path d="M204 160L214 192"', 'none', 4, '#ff9fb0') + draw('path d="M188 196H246L239 248Q217 254 195 248z"', '#f0cfa6') + draw('rect x="183" y="187" width="68" height="11" rx="5"', '#fff')
+    + [[203, 238], [213, 243], [223, 239], [232, 242], [208, 229], [227, 230]].map(([x, y]) => draw(`circle cx="${x}" cy="${y}" r="3.6"`, INK, 0)).join('') + hand(185, 220) + hand(249, 220),
+  heart: (draw, hand) => draw('path d="M217 250C170 216 186 184 206 188Q217 191 217 203Q217 191 228 188C248 184 264 216 217 250z"', '#ff7a91') + hand(184, 214) + hand(250, 214),
+  flower: (draw) => [0, 72, 144, 216, 288].map((turn) => draw(`circle cx="${267 + 11 * Math.sin(turn * Math.PI / 180)}" cy="${90 - 11 * Math.cos(turn * Math.PI / 180)}" r="8.5"`, '#ffc1d3', 3)).join('') + draw('circle cx="267" cy="90" r="6"', '#ffd968', 2),
+  scarf: (draw) => draw('path d="M106 196L116 238L138 233L128 190z"', '#d9473f') + draw('path d="M30 176Q84 204 142 170Q150 178 145 188Q88 222 28 194Q23 184 30 176z"', '#ec5f55') + draw('path d="M60 189l-3 15M88 193v16M116 187l4 15"', 'none', 3, '#fff')
+    + draw('path d="M27 96Q32 38 84 38Q134 38 141 92z"', '#6fa8dc') + draw('path d="M24 104Q18 86 34 84Q84 70 134 80Q150 82 146 100Q84 84 24 104z"', '#fff') + draw('circle cx="84" cy="34" r="13"', '#fff'),
+};
+
+// 坐在笔记本前面，left、right 是两只手抬多高，抬起来才从屏幕后面露出来
+const laptop = (left, right) => (draw, hand, { who, mid, fur }) => {
+  const [shell, heart] = { bear: ['#d5dceb', '#ff8fa3'], panda: ['#ffc4d2', '#fff'] }[who];
+  const paw = (x, lift) => draw(`ellipse cx="${x}" cy="${204 - lift}" rx="13" ry="12"`, fur);
+  return `<g transform="translate(${mid} 0)">${paw(-30, left)}${paw(30, right)}${draw('path d="M-48 206Q-48 200-42 200H42Q48 200 48 206L52 248H-52z"', shell)}${draw('path d="M0 236C-18 224-12 212-4 214Q0 215 0 219Q0 215 4 214C12 212 18 224 0 236z"', heart, 0)}${draw('rect x="-64" y="247" width="128" height="11" rx="5"', '#e7b27c')}</g>`;
+};
+Object.assign(THINGS, { rest: laptop(5, 5), typeA: laptop(0, 24), typeB: laptop(24, 0) });
 
 // line 是线要额外描粗多少，halo 是外面那圈白边多宽。only 为真时只画白边，垫在最底下
 function bubuBody(who, pose, line, halo, only, side) {
   const { fur, cheek, cheeks, mid, chin } = LOOKS[who];
-  const { tilt, turned, asleep, look } = POSES[pose];
+  const { tilt, turned, asleep, look, holds, wears } = POSES[pose];
   const { head, body, tuft } = BUBU[who];
   const edge = (d) => only ? `<path d="${d}" fill="#fff" stroke="#fff" stroke-width="${line + 2 * halo}"/>` : `<path d="${d}" fill="${INK}" stroke-width="${line}"/>`;
   const inside = ([, d]) => `<path d="${d}" fill="${fur}" stroke-width="${line}"/>`;
@@ -59,11 +90,15 @@ function bubuBody(who, pose, line, halo, only, side) {
     const hump = `<g transform="translate(${mid} 0) scale(${side} 1)"><path d="M0 256H-84Q-97 256-96 238C-95 214-70 200-30 200z" ${only ? `fill="#fff" stroke="#fff" stroke-width="${4.4 + line + 2 * halo}"` : `fill="${fur}" stroke-width="${4.4 + line}"`}/></g>`;
     return `${hump}<g transform="translate(0 69)">${edge(head[0])}${face}${only ? '' : `<path d="${chin}" fill="none" stroke-width="${4.4 + line}"/>${bubuFace(who, look, line)}`}</g>`;
   }
+  const draw = (shape, color, width = 4.4, stroke = INK) => only ? (width ? `<${shape} fill="${color === 'none' ? 'none' : '#fff'}" stroke="#fff" stroke-width="${width + line + 2 * halo}"/>` : '')
+    : `<${shape} fill="${color}" ${width ? `stroke="${stroke}" stroke-width="${width + (stroke === INK ? line : 0)}"` : 'stroke="none"'}/>`;
+  const hand = (x, y) => draw(`ellipse cx="${x}" cy="${y}" rx="10" ry="8.5"`, fur);
+  const thing = (name) => name ? THINGS[name](draw, hand, { who, mid, fur }) : '';
   // 小熊的下巴中间没有线，和身子连着
   const open = who === 'bear' && !only ? `<rect x="66" y="168" width="42" height="28" fill="${fur}" stroke="none"/>` : '';
   // 身子往上多垫一层毛色，歪头的时候肩膀不露缝
   return `<g${turned ? ` transform="matrix(-1 0 0 1 ${2 * mid} 2)"` : ''}>${only ? '' : `<path d="${body[1]}" fill="${fur}" stroke="none" transform="translate(0 -4)"/>`}${edge(body[0])}${only ? '' : inside(body)}</g>
-    <g transform="rotate(${tilt} ${mid} 180)">${tuft ? edge(tuft) : ''}${edge(head[0])}${face}${open}${only ? '' : bubuFace(who, look, line)}</g>`;
+    <g transform="rotate(${tilt} ${mid} 180)">${tuft ? edge(tuft) : ''}${edge(head[0])}${face}${open}${only ? '' : bubuFace(who, look, line)}${thing(wears)}</g>${thing(holds?.[who])}`;
 }
 
 const bubuHeart = (x, y, size) => `<path transform="translate(${x} ${y}) scale(${size})" d="M0 12C-20-2-13-16-5-14-1-13 0-9 0-8 0-9 1-13 5-14 13-16 20-2 0 12z" fill="#ff6a82" stroke="#fff" stroke-width="3"/>`;
@@ -77,11 +112,11 @@ const bubuHead = (who, look, x, y, turn, tall) => {
 const bubuClips = () => `<defs>${['bear', 'panda'].map((who) => `<clipPath id="${who}"><path d="${BUBU[who].head[1]}"/></clipPath>`).join('')}</defs>`;
 const bubuPen = `stroke="${INK}" stroke-linejoin="round" stroke-linecap="round"`;
 
-// 它们俩的头像和小爱心，铺在栏上当底纹，左右能接上。240 × 40
-const BUBU_FACES = { wide: 240, tall: 40 };
-const bubuFaces = (zoom) => `<svg xmlns="http://www.w3.org/2000/svg" width="${240 * zoom}" height="${40 * zoom}" viewBox="0 0 240 40">${bubuClips()}<g ${bubuPen}>
-  ${bubuHead('bear', 'open', 32, 22, 9, 24)}${bubuHead('panda', 'happy', 92, 18, -8, 24)}${bubuHead('bear', 'happy', 152, 18, -9, 24)}${bubuHead('panda', 'open', 212, 22, 8, 24)}
-  <g stroke-width="0">${[[62, 29, 0.3], [122, 11, 0.36], [182, 29, 0.3], [233, 10, 0.26]].map((heart) => bubuHeart(...heart).replace('stroke-width="3"', '')).join('')}</g></g></svg>`;
+// 它们俩的头像和小爱心，铺在栏上当底纹，左右能接上。480 × 40
+const FACES = [['bear', 'open', 22, 9], ['panda', 'happy', 18, -8], ['bear', 'kiss', 18, -9], ['panda', 'shy', 22, 8], ['bear', 'wink', 22, -7], ['panda', 'shine', 18, 9], ['bear', 'asleep', 21, 8], ['panda', 'munch', 19, -9]];
+const bubuFaces = (zoom) => `<svg xmlns="http://www.w3.org/2000/svg" width="${480 * zoom}" height="${40 * zoom}" viewBox="0 0 480 40">${bubuClips()}<g ${bubuPen}>
+  ${FACES.map(([who, look, y, turn], i) => bubuHead(who, look, 32 + 60 * i, y, turn, 24)).join('')}
+  <g stroke-width="0">${FACES.map((_, i) => bubuHeart(i === 7 ? 473 : 62 + 60 * i, i % 2 ? 11 : 29, i % 2 ? 0.34 : 0.3).replace('stroke-width="3"', '')).join('')}</g></g></svg>`;
 
 const BUBU_KINDS = {
   bear: { left: -16, wide: 188, draw: (pose, part) => part('bear', pose, 1) },
@@ -102,4 +137,26 @@ function bubuSvg(kind, poses, wide, tall) {
   };
   const frames = poses.map((pose, i) => `<svg x="${i * units}" width="${units}" height="${BUBU_TALL}" viewBox="${left} ${BUBU_TOP} ${units} ${BUBU_TALL}">${frame(pose)}</svg>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${wide * poses.length}" height="${tall}" viewBox="0 0 ${units * poses.length} ${BUBU_TALL}" preserveAspectRatio="none">${bubuClips()}<g ${bubuPen}>${frames}</g></svg>`;
+}
+
+// ---------- 静止的，放在最上面那一栏 ----------
+
+// box 是画里的哪一块：[左, 上, 宽, 高]。都站在同一条线上，大小比例一样。右边的先放，放不下的就不放
+const STICKERS = [
+  { box: [-20, 30, 342, 232], who: [['bear', 'kiss'], ['panda', 'shy']], heart: [150, 56, 1.3] },
+  { box: [124, 48, 190, 214], who: [['panda', 'snackB']] },
+  { box: [124, 48, 180, 214], who: [['panda', 'drink']] },
+  { box: [-14, 48, 180, 214], who: [['bear', 'snackA']] },
+  { box: [-14, 48, 320, 124], who: [['bear', 'stand'], ['panda', 'blink']], peek: true },
+  { box: [124, 48, 180, 214], who: [['panda', 'hug']] },
+  { box: [-14, 14, 180, 248], who: [['bear', 'warm']] },
+  { box: [-24, 84, 350, 178], who: [['panda', 'sleep'], ['bear', 'sleep']], heart: [146, 100, 0.9] },
+];
+
+function bubuSticker({ box: [left, top, wide, tall], who, heart, peek }, scale) {
+  const line = Math.max(0, 1.4 / scale - 4.4);
+  const all = (only) => who.map(([name, pose]) => bubuBody(name, pose, line, only ? 1.3 / scale : 0, only, name === 'bear' ? 1 : -1)).join('');
+  // 趴在边上偷看：只露出头和两只爪子
+  const paws = peek ? [[34, 'bear'], [112, 'bear'], [178, 'panda'], [256, 'panda']].map(([x, name]) => `<ellipse cx="${x}" cy="168" rx="13" ry="10" fill="${name === 'bear' ? LOOKS.bear.fur : INK}" stroke-width="${4.4 + line}"/>`).join('') : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${wide * scale}" height="${tall * scale}" viewBox="${left} ${top} ${wide} ${tall}">${bubuClips()}<g ${bubuPen}>${all(true)}${all(false)}${paws}${heart ? bubuHeart(...heart) : ''}</g></svg>`;
 }

@@ -34,7 +34,7 @@ function createGroupActions(group) {
       el('button', { title: t`常用命令`, className: 'star', onclick: ({ currentTarget }) => { group.activePanel?.api.setActive(); const { left, bottom } = currentTarget.getBoundingClientRect(); openSnippets(left, bottom + 4); } }, icon('star')),
       el('button', { title: t`搜索输出`, onclick: () => finder.open(group.activePanel?.view.content) }, icon('find')),
       split('right', 'right', t`在右边新建一个终端`), split('below', 'below', t`在下面新建一个终端`)),
-    init() { watching = group.api.onDidActivePanelChange(show); show(); },
+    init() { seatPets(group); watching = group.api.onDidActivePanelChange(show); show(); },
     dispose() { watching?.dispose(); },
   };
 }

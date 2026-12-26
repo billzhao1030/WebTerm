@@ -51,6 +51,10 @@ const petFace = (kind) => {
   return face;
 };
 
+const PACE = 180; // 一倍速的时候，多少毫秒换一步
+const HOP = 2400; // 高兴多久
+const TYPE_PAUSE = 500; // 两下之间停这么久，手就放下来
+const TYPE = 2500; // 你停手多久，它才收起电脑
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // 系统里关了动画的，就只站着和睡
 const pets = new Set();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pets.forEach((pet) => pet.wake()); });
@@ -61,7 +65,7 @@ class Pet {
     this.element = el('div', { className: 'pet', title: t`摸一下` });
     this.element.onmousedown = (event) => { event.preventDefault(); event.stopPropagation(); this.hop(); };
     this.beats = [];
-    this.busyUntil = this.hopUntil = -Infinity;
+    this.busyUntil = this.hopUntil = this.typedAt = -Infinity;
     [this.x, this.way, this.step] = [0, 1, 0];
     pets.add(this);
   }
@@ -82,6 +86,7 @@ class Pet {
   // 终端有了新输出。两秒多里连着来四次才算在忙，状态栏上的钟走一下不算
   beat() {
     const now = performance.now();
+    if (now < this.typedAt + TYPE) return; // 是你打的字，不是程序在忙
     this.beats.push(now);
     if (this.beats.length > 4) this.beats.shift();
     if (this.beats.length < 4 || now - this.beats[0] > 2500) return;
@@ -91,7 +96,15 @@ class Pet {
   }
 
   hop() {
-    this.hopUntil = performance.now() + 1300;
+    this.hopUntil = performance.now() + HOP;
+    this.wake();
+  }
+
+  // 你按了一下键，它也敲一下
+  type(strokes) {
+    if (!this.sheet?.type || calm.matches) return;
+    this.typedAt = performance.now();
+    this.strokes = strokes;
     this.wake();
   }
 
@@ -106,22 +119,23 @@ class Pet {
     if (document.hidden || this.element.hidden || !this.element.offsetParent) return; // 再看得见的时候会有人叫醒它
     const now = performance.now();
     if (this.since && now > this.busyUntil) { // 忙了十秒以上，忙完了高兴一下
-      if (this.busyUntil - this.since > 10000) this.hopUntil = now + 1300;
+      if (this.busyUntil - this.since > 10000) this.hopUntil = now + HOP;
       this.since = 0;
     }
-    const quiet = now - Math.max(this.busyUntil, this.hopUntil);
-    const pose = quiet > 20000 ? 'sleep' : quiet > 0 || calm.matches ? 'stand' : now < this.hopUntil ? 'hop' : 'run';
+    const idle = now - this.typedAt;
+    const quiet = now - Math.max(this.busyUntil, this.hopUntil, this.typedAt + TYPE);
+    const pose = quiet > 20000 ? 'sleep' : quiet > 0 || calm.matches ? 'stand' : now < this.hopUntil ? 'hop' : idle < TYPE ? 'type' : 'run';
     this.step++;
-    const beat = 110 / Math.min(1.5, Math.max(0.6, prefs.petSpeed)); // 换一步要多久。再快就靠步子迈大，不多费 CPU
+    const beat = PACE / Math.min(1.5, Math.max(0.6, prefs.petSpeed)); // 换一步要多久。再快就靠步子迈大，不多费 CPU
     if (pose === 'run') {
       if (this.x >= this.to) this.way = -1;
       if (this.x <= this.from) this.way = 1;
-      this.x += this.sheet.height / 6 * prefs.petSpeed * beat / 110 * this.way;
+      this.x += this.sheet.height / 1320 * prefs.petSpeed * beat * this.way;
     }
     this.x = Math.min(this.to, Math.max(this.from, this.x));
     const odd = this.step % 2;
     const frames = this.sheet[pose];
-    const frame = frames[this.step % frames.length];
+    const frame = pose === 'type' ? frames[idle < TYPE_PAUSE ? 1 + this.strokes % 2 : 0] : frames[this.step % frames.length];
     const up = pose === 'hop' ? [0, 5, 7, 5][this.step % 4] : pose === 'run' ? odd : 0;
     const x = Math.round(this.x * devicePixelRatio) / devicePixelRatio; // 停在整像素上，不然会糊
     const { style, dataset } = this.element;
@@ -132,7 +146,7 @@ class Pet {
     dataset.way = this.way;
     if (pose === 'run') this.home.dataset.odd = (this.step >> 3) % 2; // 星星跟着眨
     const lively = frames.length > 1 && !calm.matches; // 站着的时候会歪歪头，眨眨眼
-    const next = { run: beat, hop: 110, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 150 : 700, sleep: 1600 }[pose];
+    const next = { run: beat, hop: PACE, type: (idle < TYPE_PAUSE ? TYPE_PAUSE : TYPE) - idle + 5, stand: !lively ? 20100 - quiet : frame === this.sheet.blink ? 200 : 1200, sleep: 1600 }[pose];
     if (!(calm.matches && pose === 'sleep')) this.timer = setTimeout(() => this.tick(), next);
   }
 }

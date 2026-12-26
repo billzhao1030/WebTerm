@@ -1,11 +1,12 @@
-/* --term（终端背景）、--text、--mono、--size、--ansi0..15 等由 prefs.js 按设置填 */
-:root[data-page=light] { color-scheme: light; --desk: #f3f4f7; --bar: #f3f4f7; --menu: #ffffff; --line: #d9dce1; --dim: #656d76; --button: #e6e8ec; --hover: #d8dbe0; --row: #f3f4f6;
+/* --paper（终端原来的底色）、--inside（染过的）、--text、--mono、--size、--ansi0..15 等由 prefs.js 按设置填 */
+:root { --desk: var(--bare); --term: var(--paper); }
+:root[data-page=light] { color-scheme: light; --bare: #f3f4f7; --bar: #f3f4f7; --menu: #ffffff; --line: #d9dce1; --dim: #656d76; --button: #e6e8ec; --hover: #d8dbe0; --row: #f3f4f6;
   --veil: rgb(255 255 255 / .8); --shadow: rgb(0 0 0 / .18); --red: #c93c37; --accent: #0969da; }
-:root[data-theme=paper] { --desk: #f1e9d6; --bar: #f1e9d6; --menu: #fffaf0; --line: #e0d5bb; --button: #e7dcc2; --hover: #dccfae; --row: #f6eeda; --accent: #a8562a; }
-:root[data-theme=mint] { --desk: #e6f1ea; --bar: #dcebe2; --menu: #ffffff; --line: #cbdfd3; --button: #d9e9df; --hover: #c9decf; --row: #eaf4ee; --accent: #17794a; }
-:root[data-page=dark] { color-scheme: dark; --desk: #15161a; --bar: #15161a; --menu: #25262c; --line: #3c3c3c; --dim: #9a9a9a; --button: #37373d; --hover: #45454d; --row: #2f2f33;
+:root[data-theme=paper] { --bare: #f1e9d6; --bar: #f1e9d6; --menu: #fffaf0; --line: #e0d5bb; --button: #e7dcc2; --hover: #dccfae; --row: #f6eeda; --accent: #a8562a; }
+:root[data-theme=mint] { --bare: #e6f1ea; --bar: #dcebe2; --menu: #ffffff; --line: #cbdfd3; --button: #d9e9df; --hover: #c9decf; --row: #eaf4ee; --accent: #17794a; }
+:root[data-page=dark] { color-scheme: dark; --bare: #15161a; --bar: #15161a; --menu: #25262c; --line: #3c3c3c; --dim: #9a9a9a; --button: #37373d; --hover: #45454d; --row: #2f2f33;
   --veil: rgb(30 30 30 / .78); --shadow: rgb(0 0 0 / .5); --red: #c74e39; --accent: #3794ff; }
-:root[data-theme=night] { --desk: #12131f; --bar: #161728; --menu: #22243a; --line: #2f3252; --dim: #8a91b4; --button: #2c2f4a; --hover: #3a3e60; --row: #282b45; --accent: #7aa2f7; }
+:root[data-theme=night] { --bare: #12131f; --bar: #161728; --menu: #22243a; --line: #2f3252; --dim: #8a91b4; --button: #2c2f4a; --hover: #3a3e60; --row: #282b45; --accent: #7aa2f7; }
 
 :root { --news: #d9730d; } :root[data-page=dark] { --news: #f5a04c; }
 * { box-sizing: border-box; }
@@ -28,6 +29,10 @@ button.danger { background: var(--red); color: #fff; }
 .icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .tab .icon { width: 12px; height: 12px; }
 .tab button:hover, .group-actions button:hover { background: var(--hover); }
+/* 从右往左排。放不下的换到下一行，下一行看不见 */
+.dv-void-container { position: relative; }
+.top-pets { position: absolute; inset: 0 14px 0 6px; display: flex; flex-flow: row-reverse wrap; align-content: flex-start; align-items: flex-end; column-gap: 13px; overflow: hidden; pointer-events: none; }
+.top-pets::before { content: ""; height: 38px; margin-left: -13px; } .top-pets > * { flex: none; margin-bottom: 1px; } .typist { background-repeat: no-repeat; }
 .group-actions { display: flex; align-items: center; gap: 2px; padding-right: 8px; height: 100%; color: var(--dim); }
 .tmux-actions:not([hidden]) { display: flex; align-items: center; gap: 2px; margin-right: 5px; padding-right: 6px; border-right: 1px solid var(--line); font-size: 11px; }
 
@@ -392,17 +397,17 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 [data-bar=bubu] { --bar-back: #fbe1e2; --bar-text: #7a4a45; --bar-strong: #4a2420; --bar-pill: #dca68c; --bar-on: #3b1a15; --bar-hover: rgb(255 255 255 / .55); }
 [data-page=dark] [data-bar=bubu] { --bar-back: #4a3033; --bar-text: #f3d8d6; --bar-strong: #ffd9c4; --bar-pill: #dca68c; --bar-on: #33150f; --bar-hover: rgb(255 255 255 / .13); }
 
-/* 皮肤铺到页面上：--tint 是底色，--key 是重点色，别的都从这两个调出来。终端里面（--term）不动 */
-:root[data-wide=all], :root[data-wide=around] #dock { --desk: var(--tint); --bar: var(--tint); --menu: color-mix(in srgb, var(--tint) 25%, white); --line: color-mix(in srgb, var(--key) 24%, var(--tint)); --button: color-mix(in srgb, var(--key) 11%, var(--tint)); --hover: color-mix(in srgb, var(--key) 22%, var(--tint)); --row: color-mix(in srgb, var(--key) 6%, var(--tint)); --dim: color-mix(in srgb, var(--text) 72%, var(--tint)); --accent: var(--key); --on-accent: white; }
+/* 皮肤铺到页面上：--full 是最浓的底色，prefs.js 按设置冲淡成 --tint；--key 是重点色。别的都从这两个调出来 */
+:root[data-wide=all], :root[data-wide=around] #dock { --term: var(--inside); --desk: var(--tint); --bar: var(--tint); --menu: color-mix(in srgb, var(--tint) 25%, white); --line: color-mix(in srgb, var(--key) 24%, var(--tint)); --button: color-mix(in srgb, var(--key) 11%, var(--tint)); --hover: color-mix(in srgb, var(--key) 22%, var(--tint)); --row: color-mix(in srgb, var(--key) 6%, var(--tint)); --dim: color-mix(in srgb, var(--text) 72%, var(--tint)); --accent: var(--key); --on-accent: white; }
 :root[data-page=dark][data-wide=all], :root[data-page=dark][data-wide=around] #dock { --menu: color-mix(in srgb, var(--tint) 91%, white); --on-accent: color-mix(in srgb, var(--key) 18%, black); }
-:root[data-skin=bubu] { --tint: #fbe1e2; --key: #98472e; } :root[data-page=dark][data-skin=bubu] { --tint: #352326; --key: #eab59b; }
-:root[data-skin=hearts] { --tint: #fde4e6; --key: #b93652; } :root[data-page=dark][data-skin=hearts] { --tint: #38212a; --key: #ff9fb0; }
-:root[data-skin=tea] { --tint: #f4e3d0; --key: #874527; } :root[data-page=dark][data-skin=tea] { --tint: #31241d; --key: #e3b08c; }
-:root[data-skin=bamboo] { --tint: #e6f3db; --key: #2c6b32; } :root[data-page=dark][data-skin=bamboo] { --tint: #1c2d21; --key: #98d481; }
-:root[data-skin=picnic] { --tint: #fdebe7; --key: #b8322f; } :root[data-page=dark][data-skin=picnic] { --tint: #342020; --key: #ff9a90; }
-:root[data-skin=candy] { --tint: #f2e4fb; --key: #9a2467; } :root[data-page=dark][data-skin=candy] { --tint: #32274b; --key: #ffb3d7; }
-:root[data-skin=night] { --tint: #e3e7fc; --key: #3b4398; } :root[data-page=dark][data-skin=night] { --tint: #171c3e; --key: #ffe08a; }
-:root[data-skin=meadow] { --tint: #e0f1fc; --key: #1c6539; } :root[data-page=dark][data-skin=meadow] { --tint: #193142; --key: #a3dd96; }
+:root[data-skin=bubu] { --full: #fbe1e2; --key: #98472e; } :root[data-page=dark][data-skin=bubu] { --full: #352326; --key: #eab59b; }
+:root[data-skin=hearts] { --full: #fde4e6; --key: #b93652; } :root[data-page=dark][data-skin=hearts] { --full: #38212a; --key: #ff9fb0; }
+:root[data-skin=tea] { --full: #f4e3d0; --key: #874527; } :root[data-page=dark][data-skin=tea] { --full: #31241d; --key: #e3b08c; }
+:root[data-skin=bamboo] { --full: #e6f3db; --key: #2c6b32; } :root[data-page=dark][data-skin=bamboo] { --full: #1c2d21; --key: #98d481; }
+:root[data-skin=picnic] { --full: #fdebe7; --key: #b8322f; } :root[data-page=dark][data-skin=picnic] { --full: #342020; --key: #ff9a90; }
+:root[data-skin=candy] { --full: #f2e4fb; --key: #9a2467; } :root[data-page=dark][data-skin=candy] { --full: #32274b; --key: #ffb3d7; }
+:root[data-skin=night] { --full: #e3e7fc; --key: #3b4398; } :root[data-page=dark][data-skin=night] { --full: #171c3e; --key: #ffe08a; }
+:root[data-skin=meadow] { --full: #e0f1fc; --key: #1c6539; } :root[data-page=dark][data-skin=meadow] { --full: #193142; --key: #a3dd96; }
 /* 侧栏里空着的地方铺花纹，越往上越淡。名字多了它就让开 */
 .wallpaper { display: none; }
 [data-wide=all] #sessions { flex: 0 1 auto; }

@@ -1696,19 +1696,32 @@ class Run:
             self.p.mouse("mouseReleased", *box, button="left", clickCount=1)
             self.p.wait(f"{words}==='{now}'", "栏高了也能点")
         self.p.js("setPrefs({barHeight:'14'}).then(()=>true)")
-        # Alt+数字按栏上的号换窗口，下一个还没有的号就新建；Alt+左右键挨个换；终端里收不到这些键
-        def press(code, key, vk):
+        # Alt+Shift+数字按栏上的号换窗口，下一个还没有的号就新建；Alt+左右键挨个换；终端里收不到这些键
+        META = 4
+        def press(code, key, vk, mods=None):
+            mods = mods or (ALT | SHIFT if code.startswith('Digit') else ALT)
             time.sleep(0.05)
-            self.p.cdp("Input.dispatchKeyEvent", type="rawKeyDown", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=ALT)
-            self.p.cdp("Input.dispatchKeyEvent", type="keyUp", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=ALT)
+            self.p.cdp("Input.dispatchKeyEvent", type="rawKeyDown", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=mods)
+            self.p.cdp("Input.dispatchKeyEvent", type="keyUp", key=key, code=code, windowsVirtualKeyCode=vk, modifiers=mods)
         at = lambda n, why: self.p.wait(f"!{bar}.hidden&&{bar}.querySelector('.window.current i')?.textContent==='{n}'", why)
         for n in (0, 1, 2, 0):
             press(f"Digit{n}", str(n), 48 + n)
-            at(n, f"Alt+{n}")
+            at(n, f"Alt+Shift+{n}")
         assert self.p.js(f"{bar}.querySelectorAll('.window').length") == 3, "2 号是新建的"
         press("ArrowRight", "ArrowRight", 39); at(1, "Alt+右")
         press("ArrowLeft", "ArrowLeft", 37); at(0, "Alt+左")
         press("ArrowLeft", "ArrowLeft", 37); at(2, "到头了就绕回去")
+        # Mac 上是 ⌘ 加左右键
+        for platform, left, right, mods in (("MacIntel", "⌘←", "⌘→", META), ("Linux x86_64", "Alt + ←", "Alt + →", ALT)):
+            self.p.cdp("Emulation.setUserAgentOverride", userAgent=self.p.js("navigator.userAgent"), platform=platform)
+            self.open()
+            self.p.wait(f"!!{side(name)}", "侧栏里有", 8)
+            self.p.js(f"openSession('{name}');true")
+            self.p.wait(state_is(name, "open"), "接回来", 8)
+            self.p.wait(f"!{bar}.hidden&&!!tmuxInFront()", "在前面")
+            assert self.p.js("[chordLabel(keyFor('previousWindow')),chordLabel(keyFor('nextWindow'))]") == [left, right], platform
+            press("ArrowLeft", "ArrowLeft", 37, mods); at(1, left)
+            press("ArrowRight", "ArrowRight", 39, mods); at(2, right)
         press("Digit8", "8", 56)
         self.p.wait("document.querySelector('#toast')?.innerText.includes('下一个是 3 号')", "隔着空号的不新建")
         assert len(tmux("list-windows", "-t", "工作", sock=OUT).split("\n")) == 4, "没有多出来"
@@ -1719,8 +1732,8 @@ class Run:
         # 缝：栏的上边比 tmux 那一行低一点，盖住的地方是终端的底色
         gap = self.p.js(f"(b=>{{const c={view(name)}.screen.querySelector('.xterm-screen').getBoundingClientRect(),r={view(name)}.term.rows;return b.getBoundingClientRect().top-(c.bottom-c.height/r)}})({bar})")
         assert 6 <= gap <= 8, gap
-        # 皮肤铺到终端四周、整个网站；终端里面不变
-        look = "[getComputedStyle(document.querySelector('#side')).backgroundColor,getComputedStyle(document.querySelector('.term')).backgroundColor,getComputedStyle(document.documentElement).getPropertyValue('--term')]"
+        # 皮肤铺到终端四周、整个网站，终端里面也染上，染多少能调
+        look = "[getComputedStyle(document.querySelector('#side')).backgroundColor,getComputedStyle(document.querySelector('.term')).backgroundColor,getComputedStyle(document.querySelector('.term')).getPropertyValue('--term')]"
         looks = {}
         for wide in ("bar", "around", "all"):
             self.p.js(f"setPrefs({{bar:'bubu',barWide:'{wide}'}}).then(()=>true)")
@@ -1728,7 +1741,32 @@ class Run:
             self.shot(f"skin-wide-{wide}")
         pink = "rgb(251, 225, 226)"
         assert pink not in looks["bar"] and looks["around"][0] != pink and looks["around"][1] == pink and looks["all"][:2] == [pink, pink], looks
-        assert len({v[2] for v in looks.values()}) == 1, looks
+        assert looks["bar"][2] == "#ffffff" and looks["around"][2] == looks["all"][2] == "#fdedee", looks
+        back = f"{view(name)}.term.options.theme.background"
+        for deep, much, want in ((100, 60, "#fdedee"), (100, 0, "#ffffff"), (100, 100, "#fbe1e2"), (50, 100, "#f7ebed")):
+            self.p.js(f"setPrefs({{barDeep:{deep},barInside:{much}}}).then(()=>true)")
+            assert self.p.js(back) == want, (deep, much, self.p.js(back))
+        self.p.js("setPrefs({barDeep:100,barInside:60}).then(()=>true)")
+        # 最上面那一栏：都不动，你打字的时候电脑前的两只跟着敲，栏上那两只也是
+        top = "document.querySelector('.dv-active-group .top-pets')"
+        self.p.wait(f"[...{top}.querySelectorAll('img')].length===8&&[...{top}.querySelectorAll('img')].every(i=>i.naturalWidth)", "都画好了")
+        hands = f"[...{top}.querySelectorAll('.typist')].map(n=>n.sheet.type.indexOf(Math.round(-parseFloat(n.style.backgroundPositionX)/n.sheet.width))).join('')"
+        self.p.js(f"setPrefs({{pet:'couple'}}).then(()=>{view(name)}.term.focus())")
+        self.p.wait(f"{hands}==='00'", "歇着")
+        seen = set()
+        for _ in range(4):
+            time.sleep(0.09)
+            self.p.key("x")
+            seen.add(self.p.js(f"{hands}+{pet}.element.dataset.pose"))
+        assert seen == {"12type", "21type"}, seen
+        self.shot("skin-typing")
+        self.p.wait(f"{hands}==='00'", "停手就歇着")
+        self.p.wait(f"{pet}.element.dataset.pose!=='type'", "收起电脑")
+        tmux("send-keys", "-t", "工作", "C-u", sock=OUT)  # 刚才打的几个 x
+        for kind, count in (("typing", 2), ("none", 0)):
+            self.p.js(f"setPrefs({{topPets:'{kind}'}}).then(()=>true)")
+            assert self.p.js(f"{top}.childElementCount") == count, kind
+        self.p.js("setPrefs({topPets:'all'}).then(()=>true)")
         # 有输出就跑，停了就站住，久了睡觉，点一下会跳
         tmux("send-keys", "-t", "工作", "for i in $(seq 40); do echo $i; sleep 0.1; done", "Enter", sock=OUT)
         self.p.wait(f"{pet}.element.dataset.pose==='run'", "跑起来")
@@ -1739,7 +1777,7 @@ class Run:
             self.shot(f"skin-{skin}")
         self.p.js("setPrefs({bar:'meadow',pet:'shiba'}).then(()=>true)")
         self.p.wait(f"{pet}.element.dataset.pose==='stand'", "站住", 8)
-        assert self.p.js(f"(()=>{{const p={pet};p.busyUntil=-Infinity;p.hopUntil=-Infinity;p.wake();return p.element.dataset.pose}})()") == "sleep"
+        assert self.p.js(f"(()=>{{const p={pet};p.busyUntil=p.hopUntil=p.typedAt=-Infinity;p.wake();return p.element.dataset.pose}})()") == "sleep"
         self.shot("skin-sleep")
         self.p.js(f"{pet}.element.dispatchEvent(new MouseEvent('mousedown',{{bubbles:true}}));true")
         assert self.p.js(f"{pet}.element.dataset.pose") == "hop"

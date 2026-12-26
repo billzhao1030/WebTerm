@@ -95,9 +95,10 @@ const KEYS = {
   notes: { label: t`打开白板，再按回到终端`, key: 'Alt+KeyJ' },
   newNote: { label: t`新建白板`, key: 'Alt+Shift+KeyJ' },
   monitor: { label: t`打开系统监控`, key: '' },
-  window: { label: t`tmux 里切到几号窗口，没有就新建`, key: 'Alt+Digit#', tmux: true },
-  nextWindow: { label: t`tmux 里下一个窗口`, key: 'Alt+ArrowRight', tmux: true },
-  previousWindow: { label: t`tmux 里上一个窗口`, key: 'Alt+ArrowLeft', tmux: true },
+  // Mac 的 Chrome 用 ⌘ 加数字切它自己的标签页，⌘⇧3 又是系统截屏，所以数字不用 ⌘
+  window: { label: t`tmux 里切到几号窗口，没有就新建`, key: 'Alt+Shift+Digit#', tmux: true },
+  nextWindow: { label: t`tmux 里下一个窗口`, key: isMac ? 'Meta+ArrowRight' : 'Alt+ArrowRight', tmux: true },
+  previousWindow: { label: t`tmux 里上一个窗口`, key: isMac ? 'Meta+ArrowLeft' : 'Alt+ArrowLeft', tmux: true },
   // Chrome 自己占着 Alt+Shift 加 N、I、T、A，网页拦不住
   addPane: { label: t`tmux 里加一格，自动等分`, key: 'Alt+Shift+KeyD' },
   closePane: { label: t`tmux 里关掉这一格，自动等分`, key: 'Alt+Shift+KeyC' },
@@ -174,7 +175,9 @@ const SETTINGS = {
   } },
   tmux: { title: 'tmux', items: {
     bar: { label: t`状态栏`, type: 'choice', value: 'plain', options: { plain: t`原样`, page: t`跟主题`, bubu: t`Bubu 和 Dudu`, hearts: t`爱心`, tea: t`奶茶`, bamboo: t`竹林`, picnic: t`野餐`, candy: t`糖果`, night: t`星空`, meadow: t`草地`, custom: t`自己配` }, hint: t`你自己的 tmux 会话底下那一条。只在 WebTerm 里换样子，不改你的 tmux 设置。你在 tmux.conf 里自己改过它的话，照你的来。` },
-    barWide: { label: t`用在哪`, type: 'choice', value: 'all', options: { bar: t`只有状态栏`, around: t`终端四周`, all: t`整个网站` }, hint: t`终端里面的颜色不变`, when: (p) => skinned(p) },
+    barWide: { label: t`用在哪`, type: 'choice', value: 'all', options: { bar: t`只有状态栏`, around: t`终端四周`, all: t`整个网站` }, when: (p) => skinned(p) },
+    barDeep: { label: t`整个主题有多浓`, type: 'range', value: 100, min: 10, max: 100, step: 5, unit: '%', when: (p) => skinned(p) && p.barWide !== 'bar' },
+    barInside: { label: t`终端里面有多浓`, type: 'range', value: 60, min: 0, max: 100, step: 5, unit: '%', hint: t`0 是不染色，100 和四周一样`, when: (p) => skinned(p) && p.barWide !== 'bar' },
     barInk: { label: t`花纹有多浓`, type: 'range', value: 80, min: 20, max: 100, step: 5, unit: '%', when: (p) => skinned(p) },
     barHeight: { label: t`栏有多高`, type: 'choice', value: '14', options: { 0: t`一行`, 14: t`高一点`, 28: t`很高` }, when: (p) => p.bar !== 'plain' },
     barFrom: { label: t`左边的颜色`, type: 'color', value: '#f9dfe0', when: (p) => p.bar === 'custom' },
@@ -186,6 +189,7 @@ const SETTINGS = {
     barClock: { label: t`显示时间`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
     pet: { label: t`小动物`, type: 'choice', value: 'none', options: { none: t`不要`, bear: 'Bubu', panda: 'Dudu', couple: t`Bubu 和 Dudu`, cat: t`小猫`, shiba: t`柴犬`, duck: t`小鸭`, dino: t`小恐龙` }, hint: t`终端在忙它就跑，忙完了跳一跳，安静了就睡觉。点它一下试试。` },
     petSpeed: { label: t`跑多快`, type: 'range', value: 1, min: 0.4, max: 3, step: 0.2, unit: t` 倍`, when: (p) => p.pet !== 'none' },
+    topPets: { label: t`最上面那一栏`, type: 'choice', value: 'all', options: { none: t`不要`, typing: t`只放打字的两只`, all: t`都放上` }, hint: t`Bubu 和 Dudu 坐在标签右边。你一打字，电脑前的两只就跟着敲。`, when: (p) => skinned(p) || p.pet !== 'none' },
     petSize: { label: t`多大`, type: 'choice', value: '1', options: { 1: t`正好`, 1.4: t`大一点`, 1.9: t`很大` }, hint: t`大的会高出状态栏，挡住上面一点点字`, when: (p) => p.pet !== 'none' },
   } },
   files: { title: t`文件`, items: {
@@ -262,19 +266,36 @@ const hasFont = (name) => {
 
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
 
+const read = (hex) => [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16));
+const mix = (a, b, part) => a.map((v, i) => Math.round(v * part + b[i] * (1 - part)));
+const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+// 四周的底色：皮肤最浓的颜色按设置冲淡。没用皮肤就没有
+function tint() {
+  const root = document.documentElement;
+  if (!root.dataset.skin) return null;
+  const [full, bare] = ['--full', '--bare'].map((name) => read(getComputedStyle(root).getPropertyValue(name)));
+  return hex(mix(full, bare, prefs.barDeep / 100));
+}
+
+// 终端里面的底色：再掺一些进去。xterm 只认算好的颜色，所以这两个都不写在 style.css 里
+function termBack() {
+  const { background } = theme().colors;
+  const around = tint();
+  return around ? hex(mix(read(around), read(background), prefs.barInside / 100)) : background;
+}
+
 // 自己配的皮肤铺到页面上：底色从栏的两个颜色来，重点色从当前窗口的颜色来，调到在底色上看得清为止
 function ownColors(dark) {
-  const read = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const mix = (a, b, part) => a.map((v, i) => Math.round(v * part + b[i] * (1 - part)));
   const light = (rgb) => rgb.map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0.05);
   const [from, to, pill] = [prefs.barFrom, prefs.barTo, prefs.barPill].map(read);
-  const tint = dark ? mix(pill, [21, 22, 26], 0.16) : mix(mix(from, to, 0.5), [255, 255, 255], 0.65);
+  const full = dark ? mix(pill, [21, 22, 26], 0.16) : mix(mix(from, to, 0.5), [255, 255, 255], 0.65);
   let key = pill;
   for (let part = 1; part >= 0; part -= 0.05) {
     key = mix(pill, dark ? [255, 255, 255] : [0, 0, 0], part);
-    if (Math.max(light(key), light(tint)) / Math.min(light(key), light(tint)) >= 4.8) break;
+    if (Math.max(light(key), light(full)) / Math.min(light(key), light(full)) >= 4.8) break;
   }
-  return { tint: `rgb(${tint})`, key: `rgb(${key})` };
+  return { full: hex(full), key: hex(key) };
 }
 
 function paintPage() {
@@ -287,12 +308,14 @@ function paintPage() {
   root.classList.toggle('ligatures', prefs.ligatures);
   root.classList.toggle('stamps', prefs.stamp);
   const set = (name, value) => value === null ? root.style.removeProperty(name) : root.style.setProperty(name, value);
-  set('--term', colors.background);
+  set('--paper', colors.background);
   set('--text', colors.foreground);
   set('--accent', prefs.accent === 'theme' ? null : page === 'dark' ? `color-mix(in srgb, ${accent()} 65%, white)` : accent());
-  const { tint, key } = prefs.bar === 'custom' && wide !== 'bar' ? ownColors(page === 'dark') : { tint: null, key: null };
-  set('--tint', tint);
+  const { full, key } = prefs.bar === 'custom' && wide !== 'bar' ? ownColors(page === 'dark') : { full: null, key: null };
+  set('--full', full);
   set('--key', key);
+  set('--tint', tint());
+  set('--inside', termBack());
   set('--ink', prefs.barInk / 100);
   set('--mono', fontFamily());
   set('--weight', prefs.weight);
@@ -312,7 +335,8 @@ paintPage();
 
 function termLook() {
   const { colors, contrast } = theme();
-  return { theme: colors, minimumContrastRatio: contrast, fontFamily: fontFamily(), fontSize: prefs.size, fontWeight: prefs.weight,
+  const background = termBack();
+  return { theme: { ...colors, background, cursorAccent: background }, minimumContrastRatio: contrast, fontFamily: fontFamily(), fontSize: prefs.size, fontWeight: prefs.weight,
     fontWeightBold: Math.max(700, Number(prefs.weight)), lineHeight: Math.max(1, prefs.line / DEFAULTS.line), cursorStyle: prefs.cursor, cursorBlink: prefs.blink };
 }
 
