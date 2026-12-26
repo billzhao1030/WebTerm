@@ -294,7 +294,7 @@ function helpPage() {
     row(t`常用命令`, say(t`${press('snippets')} 或者右上角的星星，选一条就填进去。卡片上的星星能把那条命令存下来。`)),
     row(t`复制粘贴`, say(t`卡片里直接选字复制。占满屏幕的程序里，拖着选好，松手就复制了；程序自己占着鼠标的话，按住 ${isMac ? 'Option' : 'Shift'} 拖着选，再按 ${isMac ? '⌘C' : 'Ctrl+C'}。`)),
     row(t`提醒和监控`, say(t`长命令跑完、Claude Code 在等你，侧栏上会标一个橙点。点侧栏底下的 CPU、内存数字，打开系统监控。`)),
-    row(t`你自己的 tmux`, say(t`用命令行开的 tmux 会话列在侧栏最下面，点一下就接上，关掉标签不会结束它。分栏的线能用鼠标拖。`)),
+    row(t`你自己的 tmux`, say(t`用命令行开的 tmux 会话列在侧栏最下面，点一下就接上，关掉标签不会结束它。标签右边的三个按钮：加一格、关掉一格、全部等分。分栏的线能用鼠标拖。`)),
     el('p', { className: 'links' }, link(t`完整的使用手册`, `${REPO}/blob/main/docs/guide${LANG === 'zh' ? '.zh-CN' : ''}.md`), link(t`遇到问题，去 GitHub 上说`, `${REPO}/issues`)),
   ];
 }

@@ -192,6 +192,7 @@ input box → server.py → bash (shell.bash puts invisible marks around prompts
 ├── recorder.py        Records output so cards survive a reload
 ├── login.py           Password and certificate
 ├── revive.py          Brings terminals back after a restart
+├── splits.py          Works out even tmux panes
 ├── shell.bash         Marks around prompts and commands
 ├── sysmon/            System monitor
 ├── macos.py, mac/     What a Mac does differently, and its start scripts

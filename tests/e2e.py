@@ -19,7 +19,7 @@ KEYS = {"Enter": (13, "\r"), "Escape": (27, ""), "Backspace": (8, ""), "Tab": (9
 ALT, CTRL, SHIFT = 1, 2, 8
 
 
-GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42, 43), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
+GROUPS = {"cards": range(1, 6), "windows": (6, 7, 8, 9, 16), "life": range(10, 15), "app": (15, 17, 18, 19), "files": (20, 21, 22), "edit": (28, 29), "extras": (30, 31, 32), "monitor": (33, 34), "tools": (35, 36, 37), "reboot": (38,), "login": (39,), "notes": (40, 41), "panes": (42, 43, 44), "english": (23,), "find": (24, 25), "news": (26,), "phone": (27,)}  # 组内有先后，组间互不相干，并行跑
 
 
 class Page:
@@ -1557,6 +1557,64 @@ class Run:
         self.p.click("#settings-btn")
         self.p.wait("document.querySelector('#settings h3').textContent==='外观'", "齿轮还是打开设置")
         self.p.js("settingsDialog.close();true")
+
+    def t44_pane_buttons(self):
+        """自己 tmux 里加一格、关掉一格、等分，按钮和快捷键都行。"""
+        tmux("new-session", "-d", "-s", "even", "-x", "150", "-y", "40", "bash --norc", sock=OUT)
+        name = "tmux:even"
+        self.p.wait(f"!!{side(name)}", "侧栏里有", 8)
+        mine = self.new()
+        buttons = "dock.activeGroup.element.querySelector('.tmux-actions')"
+        self.p.wait(f"{buttons}.hidden", "自己的终端没有这三个按钮")
+        self.p.js("changePanes('add');true")
+        self.p.wait("document.querySelector('#toast').innerText.includes('接上你自己的一个 tmux')", "说清楚要先接上")
+        self.p.js(f"openSession('{name}');true")
+        self.p.wait(state_is(name, "open"), "接上")
+        self.p.wait(f"!{buttons}.hidden", "接上以后才有")
+        wide = lambda: [int(n) for n in tmux("list-panes", "-t", "even", "-F", "#{pane_width}", sock=OUT).split()]
+        def until(ok, why):
+            end = time.time() + 5
+            while not ok():
+                assert time.time() < end, f"{why}：{wide()}"
+                time.sleep(0.05)
+        fair = lambda n: len(wide()) == n and max(wide()) - min(wide()) <= 1
+        press = lambda n: self.p.click(f"[data-e2e=panes] button:nth-of-type({n})")
+        self.p.js(f"{buttons}.dataset.e2e='panes';true")
+        press(1)
+        until(lambda: fair(2), "两格")
+        self.p.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyN',key:'N',altKey:true,shiftKey:true,bubbles:true}));true")
+        until(lambda: fair(3), "快捷键，三格")
+        self.shot("pane-buttons")
+        tmux("resize-pane", "-t", "even:.0", "-x", "20", sock=OUT)
+        press(3)
+        until(lambda: fair(3), "等分")
+        assert self.p.js(f"document.activeElement==={view(name)}.term.textarea"), "点完接着打字"
+        # 停在提示符上的直接关，在跑东西的先问
+        press(2)
+        until(lambda: fair(2), "关掉一格")
+        tmux("send-keys", "-t", "even", "sleep 4321", "Enter", sock=OUT)
+        until(lambda: tmux("display-message", "-p", "-t", "even", "#{pane_current_command}", sock=OUT).strip() == "sleep", "在跑")
+        press(2)
+        self.p.wait("document.querySelector('dialog.ask[open] h2')?.textContent==='「sleep」还在跑'", "先问")
+        self.shot("pane-ask")
+        self.p.key("Enter")  # 焦点在「取消」上
+        self.p.wait("!document.querySelector('dialog.ask')", "取消")
+        time.sleep(0.2)
+        assert len(wide()) == 2
+        press(2)
+        self.p.wait("!!document.querySelector('dialog.ask[open]')", "再问")
+        self.p.click("dialog.ask button[value=end]")
+        until(lambda: len(wide()) == 1, "关了")
+        # 最后一格就是整个会话
+        time.sleep(0.3)
+        press(2)
+        self.p.wait("document.querySelector('dialog.ask[open] h2')?.textContent==='删除 tmux 会话「even」？'", "说清楚会话会没")
+        self.p.click("dialog.ask button[value=cancel]")
+        self.p.wait("!document.querySelector('dialog.ask')", "取消")
+        assert len(wide()) == 1
+        # 换到别的标签，按钮跟着收起来
+        self.p.js(f"openSession('{mine}');true")
+        self.p.wait("dock.activeGroup.element.querySelector('.tmux-actions').hidden", "收起来")
 
     def t42_pane_borders(self):
         """自己 tmux 里的分格：不用正好按在线上，也能拖。"""

@@ -29,6 +29,10 @@ const EN = {
   '点一下右边的键，再按下你想要的组合。Esc 取消。设过的组合终端里的程序就收不到了。': 'Click a shortcut, then press the keys you want. Esc cancels. Programs in the terminal no longer receive the keys you set here.',
   '新建终端': 'New terminal', '在右边新建': 'New terminal to the right', '在下面新建': 'New terminal below', '关闭当前终端': 'Close terminal', '给当前终端改名': 'Rename terminal',
   '切到第 1–9 个': 'Go to terminal 1–9', '下一个终端': 'Next terminal', '上一个终端': 'Previous terminal',
+  'tmux 里加一格，自动等分': 'Add a tmux pane, evenly', 'tmux 里关掉这一格，自动等分': 'Close this tmux pane, evenly', 'tmux 里的格子全部等分': 'Make tmux panes even',
+  '在右边加一格': 'Add a pane to the right', '关掉正用着的这一格': 'Close the pane in use', '全部等分': 'Make all panes even',
+  '先点左边列表最下面，接上你自己的一个 tmux 会话': 'First attach one of your own tmux sessions, at the end of the sidebar',
+  '这是这个窗口的最后一格': 'This is the last pane of the window', '关掉这一格，这个 tmux 窗口也会一起关掉。': 'Closing it closes this tmux window too.', '关掉这一格，它就会停下来。': 'Closing the pane stops it.', '关掉': 'Close',
   '左右并排': 'Side by side', '上下并排': 'Stacked', '铺成网格': 'Grid', '合成一组标签': 'One group of tabs',
   '收起或展开侧栏': 'Collapse or expand sidebar', '打开或关掉文件栏': 'Show or hide files', '卡片和原样显示切换': 'Switch between cards and raw view',
   '清屏': 'Clear', '字大一点': 'Larger text', '字小一点': 'Smaller text', '打开设置': 'Open settings', '空格': 'Space', '回车': 'Enter',
@@ -171,7 +175,7 @@ const EN = {
   '{} 或者右上角的星星，选一条就填进去。卡片上的星星能把那条命令存下来。': 'Press {} or click the star at the top right, then pick one to fill it in. The star on a card saves that command.',
   '复制粘贴': 'Copy and paste', '卡片里直接选字复制。占满屏幕的程序里，拖着选好，松手就复制了；程序自己占着鼠标的话，按住 {} 拖着选，再按 {}。': 'Select text in a card and copy it. In full-screen programs, drag over the text and it is copied when you let go. If the program uses the mouse itself, hold {} while you drag, then press {}.',
   '提醒和监控': 'Notices and monitor', '长命令跑完、Claude Code 在等你，侧栏上会标一个橙点。点侧栏底下的 CPU、内存数字，打开系统监控。': 'An orange dot in the sidebar means a long command ended or Claude Code waits for you. Click the CPU and memory numbers at the bottom of the sidebar for the system monitor.',
-  '你自己的 tmux': 'Your own tmux', '用命令行开的 tmux 会话列在侧栏最下面，点一下就接上，关掉标签不会结束它。分栏的线能用鼠标拖。': 'Sessions you started from the command line are at the end of the sidebar. Click one to attach. Closing its tab does not end it. You can drag the borders between its panes.',
+  '你自己的 tmux': 'Your own tmux', '用命令行开的 tmux 会话列在侧栏最下面，点一下就接上，关掉标签不会结束它。标签右边的三个按钮：加一格、关掉一格、全部等分。分栏的线能用鼠标拖。': 'Sessions you started from the command line are at the end of the sidebar. Click one to attach. Closing its tab does not end it. The three buttons to the right of the tabs add a pane, close a pane, and make all panes even. You can also drag the borders.',
   '完整的使用手册': 'Full user guide', '遇到问题，去 GitHub 上说': 'Report a problem on GitHub',
 
   // 系统监控

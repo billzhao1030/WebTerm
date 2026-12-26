@@ -37,6 +37,7 @@ from aiohttp import WSMsgType, web
 import login
 import notes
 import revive
+import splits
 import sysmon
 
 MAC = sys.platform == "darwin"
@@ -422,6 +423,35 @@ class Tmux:
             except TmuxError:
                 if await self.find(name):
                     raise
+
+    async def even_panes(self, target, **how):
+        """target 是会话或窗格，说的是它在的那个窗口。"""
+        layout = (await self.run("display-message", "-p", "-t", target, "#{window_layout}")).strip()
+        if better := splits.even(layout, **how):
+            await self.run("select-layout", "-t", target, better)
+
+    async def add_pane(self, session):
+        """在正用着的那一格右边加一格，待在同一个文件夹，然后把这一排分匀。"""
+        pane = (await self.run("split-window", "-h", "-P", "-F", "#{pane_id}", "-t", f"{session['id']}:", "-c", "#{pane_current_path}")).strip()
+        await self.even_panes(pane, pick=lambda tree: splits.row_of(tree, pane), kinds="h")
+
+    async def close_pane(self, session, sure=None):
+        """关掉正用着的那一格，剩下的分匀。有程序在跑，或者关了它窗口也没了，就先不动，返回要问的事；问过了把窗格编号传进来。"""
+        out = await self.run("list-panes", "-s", "-t", session["id"], "-F", "#{pane_id}\t#{window_active}#{pane_active}\t#{pane_pid}\t#{window_panes}\t#{session_windows}\t#{window_layout}")
+        found = next((row for line in out.splitlines() if (row := line.split("\t", 5)) and (row[0] == sure if sure else row[1] == "11")), None)
+        if found is None:
+            return {}  # 问的时候它自己已经没了
+        pane, _, pid, count, windows, layout = found
+        last = None if count != "1" else "window" if windows != "1" else "session"
+        program = foreground(int(pid))
+        if not sure and (program or last):
+            return {"pane": pane, "running": program[1] if program else "", "last": last}
+        row = splits.row_of(splits.read(layout), pane)
+        await self.run("kill-pane", "-t", pane)
+        if row and len(splits.inside(row)) > 2:  # 只剩一格的话，这一排就不在了，没有要分的
+            rest = [p for p in splits.panes(row) if p != pane]
+            await self.even_panes(rest[0], pick=lambda tree: splits.row_with(tree, row["t"], rest), kinds=row["t"])
+        return {}
 
     async def search(self, session, text, step, turn):
         """在 tmux 自己的历史里找，画面停在找到的地方，返回一共有几处。step：new 从最新的往上找，older / newer 接着找，stop 退出。
@@ -1388,6 +1418,30 @@ async def kill_session(request):
     return web.Response(status=204)
 
 
+async def change_panes(request):
+    """你自己 tmux 里正开着的那个窗口：加一格、关掉一格、全部分匀。"""
+    try:
+        body = json.loads(await request.read())
+        address, act, sure = body["session"], body["do"], body.get("pane")
+        if not isinstance(address, str) or not address.startswith(OUTSIDE) or act not in ("add", "close", "even") or not (sure is None or isinstance(sure, str)):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise web.HTTPBadRequest(text=say("要有 tmux 会话的名字，和 add、close、even 里的一个", "A tmux session and one of add, close or even are needed"))
+    tmux, name = request.app[ENGINE].locate(address)
+    session = await tmux.find(name)
+    if session is None:
+        raise web.HTTPNotFound(text=say("这个终端不在了", "This terminal is gone"))
+    try:
+        if act == "close":
+            return web.json_response(await tmux.close_pane(session, sure))
+        await (tmux.add_pane(session) if act == "add" else tmux.even_panes(f"{session['id']}:"))
+    except TmuxError as e:
+        if "no space" in str(e):
+            raise web.HTTPConflict(text=say("太窄了，放不下再多一格", "There is no room for another pane"))
+        raise
+    return web.json_response({})
+
+
 async def get_history(request):
     return web.json_response(await asyncio.to_thread(history))
 
@@ -1668,6 +1722,7 @@ def make_app(own_socket, outside_socket, state_dir, gate=None):
     app.router.add_post("/api/restore", restore_path)
     app.router.add_put("/api/order", arrange_sessions)
     app.router.add_post("/api/search", search)
+    app.router.add_post("/api/panes", change_panes)
     app.router.add_get("/api/notes", show_notes)
     app.router.add_put("/api/notes/{key}", put_note)
     app.router.add_delete("/api/notes/{key}", remove_note)

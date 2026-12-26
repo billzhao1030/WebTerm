@@ -1,5 +1,29 @@
 'use strict';
 
+// ---------- 加一格、关掉一格、等分 ----------
+
+// 说的都是眼前这个 tmux 会话里正用着的那一格。怎么分匀由服务端算
+async function changePanes(act) {
+  const view = dock.activePanel?.view.content;
+  if (view?.state !== 'open' || isPage(view.name) || isOwn(view.name)) return toast(t`先点左边列表最下面，接上你自己的一个 tmux 会话`, { ms: 5000 });
+  const send = (pane) => api('POST', '/api/panes', { session: view.name, do: act, pane });
+  try {
+    const { pane, running, last } = await send();
+    if (last === 'session') return await closeSession(view.name); // 只剩这一格，关掉它就是删掉整个会话
+    if (pane) {
+      const title = running ? t`「${running}」还在跑` : t`这是这个窗口的最后一格`;
+      const text = last ? t`关掉这一格，这个 tmux 窗口也会一起关掉。` : t`关掉这一格，它就会停下来。`;
+      if (await ask(title, text, [['end', t`关掉`, 'danger'], ['cancel', t`取消`]]) === 'end') await send(pane);
+    }
+  } catch (error) {
+    toastError(error);
+  }
+  focusActive();
+  refreshSessions({ quiet: true });
+}
+
+// ---------- 拖分隔线 ----------
+
 // 你自己 tmux 里的左右、上下分格：分隔线只有一个字符宽，很难按准。这里把能抓的范围加宽，鼠标移上去会变样子。
 // 真正挪线的还是 tmux：替你把鼠标按在线上，再把移动告诉它。所以 tmux 的鼠标模式要开着。
 // 平时什么都不做，鼠标动了才算一下。

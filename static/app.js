@@ -24,13 +24,18 @@ function createTab() {
 function createGroupActions(group) {
   const split = (name, direction, title) =>
     el('button', { title, onclick: () => createSession({ referenceGroup: group, direction }) }, icon(name));
+  const pane = (act, title) => el('button', { title, onpointerenter: ({ target }) => { target.title = [title, chordLabel(keyFor(act))].filter(Boolean).join('  '); }, onclick: () => { group.activePanel?.api.setActive(); ACTIONS[act](); } }, icon(act));
+  const tmux = el('span', { className: 'tmux-actions', hidden: true }, 'tmux',
+    pane('addPane', t`在右边加一格`), pane('closePane', t`关掉正用着的这一格`), pane('evenPanes', t`全部等分`));
+  const show = () => { tmux.hidden = group.activePanel?.view.contentComponent !== 'term'; };
+  let watching;
   return {
-    element: el('div', { className: 'group-actions' },
+    element: el('div', { className: 'group-actions' }, tmux,
       el('button', { title: t`常用命令`, className: 'star', onclick: ({ currentTarget }) => { group.activePanel?.api.setActive(); const { left, bottom } = currentTarget.getBoundingClientRect(); openSnippets(left, bottom + 4); } }, icon('star')),
       el('button', { title: t`搜索输出`, onclick: () => finder.open(group.activePanel?.view.content) }, icon('find')),
       split('right', 'right', t`在右边新建一个终端`), split('below', 'below', t`在下面新建一个终端`)),
-    init() {},
-    dispose() {},
+    init() { watching = group.api.onDidActivePanelChange(show); show(); },
+    dispose() { watching?.dispose(); },
   };
 }
 
@@ -618,6 +623,9 @@ const ACTIONS = {
   newNote: () => openNotes(true),
   monitor: () => openMonitor(),
   files: () => { setFiles(!prefs.files); if (prefs.files) tree.querySelector('.here, [role=treeitem]')?.focus(); else focusActive(); },
+  addPane: () => changePanes('add'),
+  closePane: () => changePanes('close'),
+  evenPanes: () => changePanes('even'),
   raw: () => dock.activePanel?.view.content.toggleRaw?.(),
   clear: () => { const view = dock.activePanel?.view.content; if (view?.mode === 'idle') view.run('clear'); },
   bigger: () => resize(1),

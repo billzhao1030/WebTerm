@@ -190,6 +190,7 @@ App 没有签名，Mac 和 Windows 第一次打开会拦一下，[这样打开](
 ├── recorder.py        录下输出，刷新后卡片还在
 ├── login.py           密码和证书
 ├── revive.py          重启后把终端开回来
+├── splits.py          算 tmux 的格子怎么分匀
 ├── shell.bash         提示符和命令前后的记号
 ├── sysmon/            系统监控
 ├── macos.py、mac/     Mac 上不一样的地方，和它的启动脚本

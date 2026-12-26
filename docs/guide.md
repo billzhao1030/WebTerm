@@ -108,6 +108,16 @@ Double-click a name in the sidebar or on a tab, or press F2. This renames the tm
 
 Right-click a name in the sidebar, or click ⋯, to attach, detach, rename or delete a session, or to copy its attach command for use in another terminal. Deleting asks first.
 
+While such a session is in front, three buttons appear to the right of the tabs:
+
+| Button | Default key | What it does |
+| --- | --- | --- |
+| Add a pane | Alt+Shift+N | Like tmux's Ctrl+B %, in the same folder, and then makes that row even |
+| Close the pane | Alt+Shift+W | Closes the pane in use and makes the rest of its row even. It asks first if a program is running, or if the window or session would go too |
+| Make even | Alt+Shift+G | Gives every row and column in the window equal parts |
+
+Adding and closing leave the other rows and columns as they are. Change the keys in Settings → Shortcuts.
+
 In a window split into panes, move the mouse near a border. The line lights up, and you can drag it without hitting that exact character. This needs tmux's mouse mode (`set -g mouse on`). To select text right next to a border, hold Shift, or Option on a Mac.
 
 #### Closing a terminal

@@ -527,6 +527,72 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(name, names)
             self.assertIn(name + "k", names)
 
+    async def test_panes_add_close_even(self):
+        out = lambda *args: tmux(*args, sock=OUTSIDE_SOCKET).stdout.strip()
+        out("new-session", "-d", "-s", "row", "-x", "151", "-y", "41", "-c", TEST_HOME.name)
+        sizes = lambda: [tuple(map(int, line.split())) for line in out("list-panes", "-t", "row", "-F", "#{pane_width} #{pane_height}").splitlines()]
+        async def ask(act, status=200, name="tmux:row", **more):
+            async with self.http.post("/api/panes", json={"session": name, "do": act, **more}) as r:
+                self.assertEqual(r.status, status, await r.text())
+                return await r.json() if status == 200 else await r.text()
+
+        # 加到四格，每次都分匀，新的那格在同一个文件夹
+        for n, widths in ((2, [75, 75]), (3, [50, 50, 49]), (4, [37, 37, 37, 37])):
+            self.assertEqual(await ask("add"), {})
+            self.assertEqual([w for w, _ in sizes()], widths, n)
+        self.assertEqual(os.path.realpath(out("display-message", "-p", "-t", "row", "#{pane_current_path}")), os.path.realpath(TEST_HOME.name))
+        # 停在提示符上的，直接关，剩下的分匀
+        await asyncio.sleep(0.3)
+        self.assertEqual(await ask("close"), {})
+        self.assertEqual([w for w, _ in sizes()], [50, 50, 49])
+
+        # 上下拖成 30 / 10 以后，在上面那排加，只动那一排
+        out("split-window", "-v", "-f", "-t", "row:")
+        out("resize-pane", "-t", "row:.3", "-y", "10")
+        out("select-pane", "-t", "row:.2")
+        await ask("add")
+        self.assertEqual(sizes(), [(37, 30), (37, 30), (37, 30), (37, 30), (151, 10)])
+        # 全部等分，两个方向都分
+        out("resize-pane", "-t", "row:.0", "-x", "80")
+        await ask("even")
+        self.assertEqual(sizes(), [(37, 20)] * 4 + [(151, 20)])
+        before = out("display-message", "-p", "-t", "row", "#{window_layout}")
+        await ask("even")
+        self.assertEqual(out("display-message", "-p", "-t", "row", "#{window_layout}"), before)
+
+        # 有程序在跑：先不动，告诉网页要问什么；问过了才关，关的是问的那一格
+        out("select-pane", "-t", "row:.4")
+        out("respawn-pane", "-k", "-t", "row:.4", "sleep 1234")
+        pane = out("display-message", "-p", "-t", "row", "#{pane_id}")
+        await asyncio.sleep(0.5)
+        self.assertEqual(await ask("close"), {"pane": pane, "running": "sleep", "last": None})
+        self.assertEqual(len(sizes()), 5)
+        out("select-pane", "-t", "row:.0")
+        self.assertEqual(await ask("close", pane=pane), {})
+        self.assertNotIn(pane, out("list-panes", "-t", "row", "-F", "#{pane_id}").split())
+        self.assertEqual(sizes(), [(37, 41)] * 4)
+        self.assertEqual(await ask("close", pane=pane), {}, "已经没了就当关好了")
+
+        # 最后一格：窗口、会话会跟着没，也要先问
+        out("new-window", "-t", "row:")
+        await asyncio.sleep(0.3)
+        self.assertEqual((await ask("close"))["last"], "window")
+        out("new-session", "-d", "-s", "single")
+        await asyncio.sleep(0.3)
+        self.assertEqual((await ask("close", name="tmux:single"))["last"], "session")
+        self.assertIn("single", out("list-sessions", "-F", "#{session_name}").split())
+        # 别的会话里的窗格关不到
+        other = out("display-message", "-p", "-t", "single", "#{pane_id}")
+        await ask("close", pane=other)
+        self.assertIn("single", out("list-sessions", "-F", "#{session_name}").split())
+
+        out("new-session", "-d", "-s", "thin", "-x", "3", "-y", "10")
+        await ask("add", name="tmux:thin")
+        self.assertIn("太窄", await ask("add", 409, name="tmux:thin"))
+        await ask("add", 404, name="tmux:nobody")
+        for bad in ({"name": "row"}, {"act": "burn"}, {"pane": 3}):
+            await ask(bad.pop("act", "add"), 400, **bad)
+
     async def test_same_name_inside_and_outside_do_not_mix(self):
         tmux("new-session", "-d", "-s", "twin", sock=OUTSIDE_SOCKET)
         await self.create(name="twin")
