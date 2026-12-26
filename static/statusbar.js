@@ -38,10 +38,7 @@ function readStatus(line, cols) {
 
 // 让一个节点显示这种小动物的某一张，放大 size 倍
 function showPet(node, kind, size, frame) {
-  const sheet = petSheet(kind);
-  const { url, width, height, count, pixelated } = sheet;
-  node.dataset.kind = kind;
-  sheet.ready?.then(() => { if (node.dataset.kind === kind) node.style.backgroundImage = `url("${sheet.url}")`; });
+  const { url, width, height, count, pixelated } = petSheet(kind);
   Object.assign(node.style, { width: `${width * size}px`, height: `${height * size}px`, backgroundImage: `url("${url}")`, backgroundSize: `${width * size * count}px ${height * size}px`,
     backgroundPositionX: `${-frame * width * size}px`, imageRendering: pixelated ? 'pixelated' : '' });
 }
@@ -137,7 +134,7 @@ class Pet {
 
 // ---------- 画出来 ----------
 
-const PATTERNS = { night: 'stars', meadow: 'meadow', hearts: 'hearts', tea: 'paws', bamboo: 'bamboo', picnic: 'checks' };
+const PATTERNS = { bubu: 'faces', night: 'stars', meadow: 'meadow', hearts: 'hearts', tea: 'paws', bamboo: 'bamboo', picnic: 'checks' };
 
 // 底色有多亮，0 到 1
 const brightness = (colors) => colors.reduce((sum, color) => sum + [0.299, 0.587, 0.114].reduce((part, k, i) => part + k * parseInt(color.slice(1 + i * 2, 3 + i * 2), 16) / 255, 0), 0) / colors.length;
@@ -151,6 +148,15 @@ function dressBar(node, bar) {
   const mix = (part) => `color-mix(in srgb, ${ink} ${part}%, transparent)`;
   const own = { back: `linear-gradient(90deg, ${barFrom}, ${barTo})`, text: mix(80), strong: ink, pill: barPill, on: inkOn(barPill), hover: mix(14), ink: `color-mix(in srgb, ${barPill} 45%, transparent)` };
   for (const [name, value] of Object.entries(own)) node.style.setProperty(`--bar-${name}`, bar === 'custom' ? value : '');
+}
+
+// 中间没有字的那一段，给小动物跑，头像也只铺在这里。右边的字藏起来，空出来的地方也算
+function freeSpace(home, from, end) {
+  const right = home.querySelector('.right');
+  const to = right ? right.offsetLeft - 6 : end;
+  home.style.setProperty('--free-left', `${from}px`);
+  home.style.setProperty('--free-right', `${home.clientWidth - to}px`);
+  return [from, to];
 }
 
 // wide 是一格多宽，shift 是第一格离左边多远
@@ -222,10 +228,7 @@ class StatusBar {
     if (bar === 'plain') this.element.replaceChildren();
     else paintStatus(this.element, session, status, wide, shift);
     this.element.append(this.pet.element);
-    // 右边的字藏起来以后，空出来的地方也能跑
-    const right = this.element.querySelector('.right');
-    const to = right ? right.offsetLeft - 6 : shift + status.to * wide;
-    this.pet.place(pet, Number(prefs.petSize), shift + status.from * wide, to);
+    this.pet.place(pet, Number(prefs.petSize), ...freeSpace(this.element, shift + status.from * wide, shift + status.to * wide));
   }
 }
 
@@ -242,7 +245,7 @@ function statusPreview() {
     paintStatus(home, 'work', { windows, title: t`改一下状态栏`, time: '15:58', date: '' }, wide, 12);
     const pet = new Pet(home);
     pet.busyUntil = Infinity;
-    pet.place(prefs.pet, Number(prefs.petSize), 12 + 25 * wide, home.querySelector('.right').offsetLeft - 6);
+    pet.place(prefs.pet, Number(prefs.petSize), ...freeSpace(home, 12 + 25 * wide));
   });
   return box;
 }

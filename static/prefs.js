@@ -167,15 +167,15 @@ const SETTINGS = {
     blink: { label: t`光标闪烁`, type: 'toggle', value: false },
   } },
   tmux: { title: 'tmux', items: {
-    bar: { label: t`状态栏`, type: 'choice', value: 'plain', options: { plain: t`原样`, page: t`跟主题`, hearts: t`爱心`, tea: t`奶茶`, bamboo: t`竹林`, picnic: t`野餐`, candy: t`糖果`, night: t`星空`, meadow: t`草地`, custom: t`自己配` }, hint: t`你自己的 tmux 会话底下那一条。只在 WebTerm 里换样子，不改你的 tmux 设置。你在 tmux.conf 里自己改过它的话，照你的来。` },
+    bar: { label: t`状态栏`, type: 'choice', value: 'plain', options: { plain: t`原样`, page: t`跟主题`, bubu: t`Bubu 和 Dudu`, hearts: t`爱心`, tea: t`奶茶`, bamboo: t`竹林`, picnic: t`野餐`, candy: t`糖果`, night: t`星空`, meadow: t`草地`, custom: t`自己配` }, hint: t`你自己的 tmux 会话底下那一条。只在 WebTerm 里换样子，不改你的 tmux 设置。你在 tmux.conf 里自己改过它的话，照你的来。` },
     barFrom: { label: t`左边的颜色`, type: 'color', value: '#f9dfe0', when: (p) => p.bar === 'custom' },
     barTo: { label: t`右边的颜色`, type: 'color', value: '#f3d9c4', when: (p) => p.bar === 'custom' },
     barPill: { label: t`当前窗口的颜色`, type: 'color', value: '#dba88c', when: (p) => p.bar === 'custom' },
-    barPattern: { label: t`花纹`, type: 'choice', value: 'hearts', options: { none: t`不要`, hearts: t`爱心`, paws: t`爪印`, bamboo: t`竹子`, checks: t`格子`, dots: t`圆点`, stars: t`星星`, meadow: t`草地` }, when: (p) => p.bar === 'custom' },
+    barPattern: { label: t`花纹`, type: 'choice', value: 'hearts', options: { none: t`不要`, faces: t`Bubu 和 Dudu`, hearts: t`爱心`, paws: t`爪印`, bamboo: t`竹子`, checks: t`格子`, dots: t`圆点`, stars: t`星星`, meadow: t`草地` }, when: (p) => p.bar === 'custom' },
     barSession: { label: t`显示会话的名字`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
     barTitle: { label: t`显示右边的标题`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
     barClock: { label: t`显示时间`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
-    pet: { label: t`小动物`, type: 'choice', value: 'none', options: { none: t`不要`, bear: t`小熊`, panda: t`熊猫`, couple: t`小熊和熊猫`, cat: t`小猫`, shiba: t`柴犬`, duck: t`小鸭`, dino: t`小恐龙` }, hint: t`终端在忙它就跑，忙完了跳一跳，安静了就睡觉。点它一下试试。` },
+    pet: { label: t`小动物`, type: 'choice', value: 'none', options: { none: t`不要`, bear: 'Bubu', panda: 'Dudu', couple: t`Bubu 和 Dudu`, cat: t`小猫`, shiba: t`柴犬`, duck: t`小鸭`, dino: t`小恐龙` }, hint: t`终端在忙它就跑，忙完了跳一跳，安静了就睡觉。点它一下试试。` },
     petSize: { label: t`多大`, type: 'choice', value: '1', options: { 1: t`正好`, 1.4: t`大一点`, 1.9: t`很大` }, hint: t`大的会高出状态栏，挡住上面一点点字`, when: (p) => p.pet !== 'none' },
   } },
   files: { title: t`文件`, items: {

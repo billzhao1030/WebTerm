@@ -1650,6 +1650,7 @@ class Run:
         self.p.wait("!!document.querySelector('.bar-preview .right')&&!document.querySelector('.bar-preview .right b')", "时间藏起来")
         self.p.js("setPrefs({barFrom:'#f9dfe0',barTo:'#f3d9c4'}).then(()=>renderSettings())")
         self.p.wait("document.querySelector('.bar-preview .pet')?.dataset.pose==='run'", "小熊和熊猫在跑")
+        self.p.js("Promise.all(['bear','panda','couple','faces'].map(async(n)=>{const i=new Image();i.src=`/static/pets/${n}.png`;await i.decode();if(n!=='faces'&&i.width!==petSheet(n).count*DRAWN[n].width)throw Error(n+' 的宽度对不上')})).then(()=>true)")
         self.shot("skins-custom")
         flip("barClock")
         flip("'bar=candy'")

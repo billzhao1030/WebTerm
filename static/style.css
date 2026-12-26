@@ -384,3 +384,6 @@ input.rename { width: 100%; min-width: 90px; font: inherit; color: inherit; back
 [data-page=dark] [data-bar=bamboo] { --bar-back: linear-gradient(90deg, #1d3022, #2b4430); --bar-ink: #3f6a45; --bar-text: #cfe4c6; --bar-strong: #bde8a2; --bar-pill: #f6f5ee; --bar-on: #2a1d1b; --bar-hover: rgb(255 255 255 / .13); }
 [data-bar=picnic] { --bar-back: #fff6f3; --bar-ink: rgb(240 128 128 / .34); --bar-text: #7d3f3c; --bar-strong: #b8322f; --bar-pill: #c9423e; --bar-on: #fff; --bar-hover: rgb(255 255 255 / .7); }
 [data-page=dark] [data-bar=picnic] { --bar-back: #3a2323; --bar-ink: rgb(214 92 92 / .3); --bar-text: #f1cfca; --bar-strong: #ffb1a8; --bar-pill: #ffb1a8; --bar-on: #451715; --bar-hover: rgb(255 255 255 / .13); }
+[data-pattern=faces]::before { content: ""; left: var(--free-left, 0); right: var(--free-right, 0); background: url("/static/pets/faces.png") 0 50% / 240px 28px repeat-x; opacity: .6; }
+[data-bar=bubu] { --bar-back: #fbe1e2; --bar-text: #7a4a45; --bar-strong: #4a2420; --bar-pill: #dca68c; --bar-on: #3b1a15; --bar-hover: rgb(255 255 255 / .55); }
+[data-page=dark] [data-bar=bubu] { --bar-back: #4a3033; --bar-text: #f3d8d6; --bar-strong: #ffd9c4; --bar-pill: #dca68c; --bar-on: #33150f; --bar-hover: rgb(255 255 255 / .13); }
