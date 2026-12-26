@@ -56,6 +56,7 @@ class Memory:
     def __init__(self, file):
         self.file, self.boot = file, boot_id()
         self.sessions, self.gone = {}, {}
+        self.closed = set()  # 你关掉的，但手上的清单可能是关之前列的，里面还有它
         self.written, self.at = None, 0
 
     def load(self):
@@ -71,6 +72,8 @@ class Memory:
         return {}
 
     def update(self, now, alive):
+        self.closed.intersection_update(alive)
+        alive = {key: entry for key, entry in alive.items() if key not in self.closed}
         self.sessions.update(alive)
         self.gone = {key: self.gone.get(key, now) for key in self.sessions if key not in alive}
         for key, since in self.gone.items():
@@ -80,6 +83,7 @@ class Memory:
             self.save(now)
 
     def forget(self, key):
+        self.closed.add(key)
         if self.sessions.pop(key, None):
             self.save(time.time())
 

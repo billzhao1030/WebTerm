@@ -102,6 +102,18 @@ class Terminal:
         return self.ws.close_code
 
 
+class MemoryTest(unittest.TestCase):
+    def test_closed_terminal_stays_closed(self):
+        """关掉的那一刻正好在清点，旧清单里还有它，也不能再记回去。"""
+        with tempfile.TemporaryDirectory() as folder:
+            memory = server.revive.Memory(Path(folder) / "terminals.json")
+            listed = {"own $1 1": {"name": "甲"}, "own $2 1": {"name": "乙"}}
+            memory.update(100, listed)
+            memory.forget("own $2 1")
+            memory.update(102, listed)
+            self.assertEqual(list(memory.sessions), ["own $1 1"])
+
+
 class RestartTest(unittest.IsolatedAsyncioTestCase):
     """假装电脑重启：两份 tmux 都没了，记着的是上一次开机。"""
 
