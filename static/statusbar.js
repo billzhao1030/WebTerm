@@ -36,26 +36,19 @@ function readStatus(line, cols) {
 
 // ---------- 小动物 ----------
 
-const sheets = new Map(); // 每种只画一次：四张并排，迈一步、再迈一步、站着、睡着
-function petSheet(kind) {
-  if (!sheets.has(kind)) {
-    const { body, legs, sleep, colors } = PETS[kind];
-    const { width, height } = PET_SIZE;
-    const canvas = el('canvas', { width: width * 4, height });
-    const paint = canvas.getContext('2d');
-    [...legs.map((pair) => [...body, ...pair]), sleep].forEach((rows, frame) => rows.forEach((row, y) => [...row].forEach((dot, x) => {
-      if (dot === '.') return;
-      paint.fillStyle = colors[dot];
-      paint.fillRect(frame * width + x, y, 1, 1);
-    })));
-    sheets.set(kind, `url(${canvas.toDataURL()})`);
-  }
-  return sheets.get(kind);
+// 让一个节点显示这种小动物的某一张，放大 size 倍
+function showPet(node, kind, size, frame) {
+  const sheet = petSheet(kind);
+  const { url, width, height, count, pixelated } = sheet;
+  node.dataset.kind = kind;
+  sheet.ready?.then(() => { if (node.dataset.kind === kind) node.style.backgroundImage = `url("${sheet.url}")`; });
+  Object.assign(node.style, { width: `${width * size}px`, height: `${height * size}px`, backgroundImage: `url("${url}")`, backgroundSize: `${width * size * count}px ${height * size}px`,
+    backgroundPositionX: `${-frame * width * size}px`, imageRendering: pixelated ? 'pixelated' : '' });
 }
 
 const petFace = (kind) => {
   const face = el('span', { className: 'pet-face' });
-  face.style.backgroundImage = petSheet(kind);
+  showPet(face, kind, 0.8, 0);
   return face;
 };
 
@@ -75,12 +68,14 @@ class Pet {
   }
 
   // 能走动的那一段，从 from 到 to 像素。放不下就不出来
-  place(kind, from, to) {
-    const { width, height, scale } = PET_SIZE;
-    [this.from, this.to] = [from + 4, to - width * scale - 4];
-    this.element.hidden = kind === 'none' || this.to < this.from;
+  place(kind, size, from, to) {
+    this.element.hidden = kind === 'none';
     if (this.element.hidden) return;
-    Object.assign(this.element.style, { width: `${width * scale}px`, height: `${height * scale}px`, backgroundImage: petSheet(kind), backgroundSize: `${width * scale * 4}px` });
+    [this.sheet, this.size] = [petSheet(kind), size];
+    [this.from, this.to] = [from + 4, to - this.sheet.width * size - 4];
+    this.element.hidden = this.to < this.from;
+    if (this.element.hidden) return;
+    showPet(this.element, kind, size, this.sheet.stand[0]);
     if (!this.element.parentNode) this.home.append(this.element);
     this.wake();
   }
@@ -111,7 +106,6 @@ class Pet {
     pets.add(this);
     if (document.hidden || this.element.hidden || !this.element.offsetParent) return; // 再看得见的时候会有人叫醒它
     const now = performance.now();
-    const { width, scale } = PET_SIZE;
     if (this.since && now > this.busyUntil) { // 忙了十秒以上，忙完了高兴一下
       if (this.busyUntil - this.since > 10000) this.hopUntil = now + 1300;
       this.since = 0;
@@ -122,24 +116,42 @@ class Pet {
     if (pose === 'run') {
       if (this.x >= this.to) this.way = -1;
       if (this.x <= this.from) this.way = 1;
-      this.x += 4 * this.way;
+      this.x += 4 * this.size * this.way;
     }
     this.x = Math.min(this.to, Math.max(this.from, this.x));
     const odd = this.step % 2;
-    const frame = { sleep: 3, stand: 2 }[pose] ?? odd;
+    const frames = this.sheet[pose];
     const up = pose === 'hop' ? [0, 5, 7, 5][this.step % 4] : pose === 'run' ? odd : 0;
     const { style, dataset } = this.element;
-    style.backgroundPositionX = `${-frame * width * scale}px`;
+    style.backgroundPositionX = `${-frames[this.step % frames.length] * this.sheet.width * this.size}px`;
     style.transform = `translate(${this.x}px, ${-up}px) scaleX(${this.way})`;
     dataset.pose = pose;
     dataset.odd = odd;
+    dataset.way = this.way;
     if (pose === 'run') this.home.dataset.odd = (this.step >> 3) % 2; // 星星跟着眨
-    const next = { run: 110, hop: 110, stand: 20100 - quiet, sleep: 1600 }[pose];
+    const lively = frames.length > 1 && !calm.matches; // 站着的时候会招招手
+    const next = { run: 110, hop: 110, stand: lively ? 600 : 20100 - quiet, sleep: 1600 }[pose];
     if (!(calm.matches && pose === 'sleep')) this.timer = setTimeout(() => this.tick(), next);
   }
 }
 
 // ---------- 画出来 ----------
+
+const PATTERNS = { night: 'stars', meadow: 'meadow', hearts: 'hearts', tea: 'paws', bamboo: 'bamboo', picnic: 'checks' };
+
+// 底色有多亮，0 到 1
+const brightness = (colors) => colors.reduce((sum, color) => sum + [0.299, 0.587, 0.114].reduce((part, k, i) => part + k * parseInt(color.slice(1 + i * 2, 3 + i * 2), 16) / 255, 0), 0) / colors.length;
+const inkOn = (...colors) => brightness(colors) > 0.55 ? '#3b2a33' : '#fbf6ff';
+
+// 给一个节点穿上皮肤。自己配的，字用深色还是浅色看底色定，怎么配都看得清
+function dressBar(node, bar) {
+  Object.assign(node.dataset, { bar, pattern: bar === 'custom' ? prefs.barPattern : PATTERNS[bar] ?? 'none' });
+  const { barFrom, barTo, barPill } = prefs;
+  const ink = inkOn(barFrom, barTo);
+  const mix = (part) => `color-mix(in srgb, ${ink} ${part}%, transparent)`;
+  const own = { back: `linear-gradient(90deg, ${barFrom}, ${barTo})`, text: mix(80), strong: ink, pill: barPill, on: inkOn(barPill), hover: mix(14), ink: `color-mix(in srgb, ${barPill} 45%, transparent)` };
+  for (const [name, value] of Object.entries(own)) node.style.setProperty(`--bar-${name}`, bar === 'custom' ? value : '');
+}
 
 // wide 是一格多宽，shift 是第一格离左边多远
 function paintStatus(home, session, status, wide, shift) {
@@ -153,10 +165,10 @@ function paintStatus(home, session, status, wide, shift) {
   const { windows, title, time, date } = status;
   const first = windows[0].from;
   home.replaceChildren(
-    at(el('b', { className: 'session', textContent: session, title: session }), 0, first - 1),
+    ...(prefs.barSession ? [at(el('b', { className: 'session', textContent: session, title: session }), 0, first - 1)] : []),
     ...windows.map(({ index, name, current, ringing, zoomed, from, to }) => at(el('span', { className: `window${current ? ' current' : ''}${ringing ? ' ringing' : ''}` },
       el('i', { textContent: index }), el('span', { textContent: name + (zoomed ? ' ⤢' : '') })), from, Math.max(to, from + 3))),
-    el('span', { className: 'right' }, el('span', { textContent: title ?? '' }), ...(time ? [el('b', { textContent: time, title: date })] : [])));
+    el('span', { className: 'right' }, ...(title && prefs.barTitle ? [el('span', { textContent: title })] : []), ...(time && prefs.barClock ? [el('b', { textContent: time, title: date })] : [])));
 }
 
 class StatusBar {
@@ -203,29 +215,34 @@ class StatusBar {
     if (!cells.width) return void (this.drawn = '');
     const [wide, tall] = [cells.width / term.cols, cells.height / term.rows];
     const top = cells.top - box.top + this.row * tall;
-    Object.assign(this.element.dataset, { bar, side: this.row ? 'bottom' : 'top' });
+    dressBar(this.element, bar);
+    this.element.dataset.side = this.row ? 'bottom' : 'top';
     this.element.style.setProperty('--row', `${this.row ? box.height - top : top + tall}px`);
     const shift = cells.left - this.element.getBoundingClientRect().left;
     if (bar === 'plain') this.element.replaceChildren();
     else paintStatus(this.element, session, status, wide, shift);
     this.element.append(this.pet.element);
-    this.pet.place(pet, shift + status.from * wide, shift + status.to * wide);
+    // 右边的字藏起来以后，空出来的地方也能跑
+    const right = this.element.querySelector('.right');
+    const to = right ? right.offsetLeft - 6 : shift + status.to * wide;
+    this.pet.place(pet, Number(prefs.petSize), shift + status.from * wide, to);
   }
 }
 
 // 设置里给你看的样子，里面的小动物一直在跑
 function statusPreview() {
   const home = el('div', { className: 'status-bar' });
-  Object.assign(home.dataset, { bar: prefs.bar, side: 'bottom', preview: '' });
+  dressBar(home, prefs.bar);
+  home.dataset.side = 'bottom';
   const box = el('div', { className: 'bar-preview' }, home);
   requestAnimationFrame(() => {
     if (!home.isConnected) return;
-    const [wide, cols] = [8, Math.floor((home.clientWidth - 24) / 8)];
+    const wide = 8;
     const windows = [{ index: '0', name: 'claude', current: true, from: 7, to: 16 }, { index: '1', name: 'bash', from: 17, to: 24 }];
     paintStatus(home, 'work', { windows, title: t`改一下状态栏`, time: '15:58', date: '' }, wide, 12);
     const pet = new Pet(home);
     pet.busyUntil = Infinity;
-    pet.place(prefs.pet, 12 + 25 * wide, 12 + (cols - 24) * wide);
+    pet.place(prefs.pet, Number(prefs.petSize), 12 + 25 * wide, home.querySelector('.right').offsetLeft - 6);
   });
   return box;
 }

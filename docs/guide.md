@@ -112,13 +112,13 @@ While such a session is in front, three buttons appear to the right of the tabs:
 
 | Button | Default key | What it does |
 | --- | --- | --- |
-| Add a pane | Alt+Shift+N | Like tmux's Ctrl+B %, in the same folder, and then makes that row even |
-| Close the pane | Alt+Shift+W | Closes the pane in use and makes the rest of its row even. It asks first if a program is running, or if the window or session would go too |
-| Make even | Alt+Shift+G | Gives every row and column in the window equal parts |
+| Add a pane | Alt+Shift+D | Like tmux's Ctrl+B %, in the same folder, and then makes that row even |
+| Close the pane | Alt+Shift+C | Closes the pane in use and makes the rest of its row even. It asks first if a program is running, or if the window or session would go too |
+| Make even | Alt+Shift+E | Gives every row and column in the window equal parts |
 
 Adding and closing leave the other rows and columns as they are. Change the keys in Settings → Shortcuts.
 
-**The green line at the bottom** can look different. Settings → tmux has four styles (match the theme, candy, starry night, meadow) and a small pet: a cat, a Shiba, a duck or a dinosaur. The pet runs while the terminal prints output, hops when a long job is done, and sleeps when all is quiet. Clicking a window name still switches to it. This only changes what WebTerm shows and leaves your tmux settings alone. It works with tmux's default status line; if you changed yours in `tmux.conf`, or tmux is asking something there, you see the original. With reduced motion turned on in your system, the pet stays still.
+**The green line at the bottom** can look different. Settings → tmux has eight styles: match the theme, hearts, milk tea, bamboo grove, picnic, candy, starry night and meadow. With **Your own** you pick the two background colours, the colour of the current window and a pattern. You can also hide the session name, the title or the clock. A small pet can live on the line: a bear, a panda, the two together, a cat, a Shiba, a duck or a dinosaur, in three sizes. The pet runs while the terminal prints output, hops when a long job is done, and sleeps when all is quiet. Clicking a window name still switches to it. This only changes what WebTerm shows and leaves your tmux settings alone. It works with tmux's default status line; if you changed yours in `tmux.conf`, or tmux is asking something there, you see the original. With reduced motion turned on in your system, the pet stays still.
 
 In a window split into panes, move the mouse near a border. The line lights up, and you can drag it without hitting that exact character. This needs tmux's mouse mode (`set -g mouse on`). To select text right next to a border, hold Shift, or Option on a Mac.
 

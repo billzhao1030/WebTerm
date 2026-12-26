@@ -57,6 +57,10 @@ async function change(key, value) {
   }
   const done = setPrefs({ [key]: value });
   if (!['range', 'color'].includes(ITEMS[key].type)) renderSettings();
+  else if (Object.hasOwn(SETTINGS.tmux.items, key)) {
+    settingsDialog.querySelector('.bar-preview')?.replaceWith(statusPreview());
+    dressBar(settingsDialog.querySelector('[data-set="bar=custom"] .bar-swatch'), 'custom');
+  }
   if (['sideLoad', 'notify', 'fullAlert', 'fullAt', 'gpuAlert'].includes(key)) showGauge();
   if (key === 'sound' && value) ring(); // 先听听是什么声音
   await done;
@@ -79,7 +83,7 @@ function control(key, { type, options, min, max, step, unit }) {
       if (key === 'latin' || key === 'cjk') button.style.fontFamily = (key === 'latin' ? LATIN : CJK)[option].family ?? '';
       if (key === 'weight') button.style.fontWeight = option;
       if (key === 'pet' && PETS[option]) button.append(petFace(option));
-      if (key === 'bar') { button.append(el('span', { className: 'bar-swatch' })); button.firstChild.dataset.bar = option; }
+      if (key === 'bar') { button.append(el('span', { className: 'bar-swatch' })); dressBar(button.firstChild, option); }
       button.append(label);
       return button;
     }));
