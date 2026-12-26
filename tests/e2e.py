@@ -557,9 +557,11 @@ class Run:
                 self.p.js(f"document.querySelector('[data-set=\"latin={latin}\"]').click()")
                 self.p.js(f"document.querySelector('[data-set=\"cjk={cjk}\"]').click()")
                 self.p.wait("document.fonts.status==='loaded'", "字体下载完")
-                time.sleep(0.12)
-                w = self.p.js(f"{view(self.a)}.cards.map(c=>c.element).filter(e=>e.innerText.includes('在运行')).flatMap(e=>[...e.querySelectorAll('.line')]).map(l=>{{let r=document.createRange();r.selectNodeContents(l);return r.getBoundingClientRect().width}})")
-                assert abs(w[0] - w[1]) < 1, f"{latin}+{cjk} 中英文没对齐：{w}"
+                widths = f"{view(self.a)}.cards.map(c=>c.element).filter(e=>e.innerText.includes('在运行')).flatMap(e=>[...e.querySelectorAll('.line')]).map(l=>{{let r=document.createRange();r.selectNodeContents(l);return r.getBoundingClientRect().width}})"
+                until = time.time() + 8  # 字体到了还要重新量一次宽度，忙的时候会晚一点
+                while abs((w := self.p.js(widths))[0] - w[1]) >= 1:
+                    assert time.time() < until, f"{latin}+{cjk} 中英文没对齐：{w}"
+                    time.sleep(0.05)
         self.p.click('[data-set="latin=custom"]')
         self.p.click("[data-set=latinCustom]")
         self.p.text("No Such Font")
@@ -1747,25 +1749,29 @@ class Run:
             self.p.js(f"setPrefs({{barDeep:{deep},barInside:{much}}}).then(()=>true)")
             assert self.p.js(back) == want, (deep, much, self.p.js(back))
         self.p.js("setPrefs({barDeep:100,barInside:60}).then(()=>true)")
-        # 标签在窗口顶和终端边框的正中间。小动物越大栏越高，终端跟着让；不放的时候和侧栏的名字在一条线上
-        middle = lambda q: self.p.js(f"(r=>(r.top+r.bottom)/2)(document.querySelector('{q}').getBoundingClientRect())")
+        # 标签在窗口顶和终端边框的正中间，和侧栏的名字在一条线上。每个标签有框，离上、下、左和别的标签都是 10 像素
+        rect = lambda q: self.p.js(f"(r=>[r.left,r.top,r.right,r.bottom])(document.querySelector('{q}').getBoundingClientRect())")
         edge = f"(n=>n.getBoundingClientRect().top+parseFloat(getComputedStyle(n,'::before').top))({view(name)}.element)"
-        for size, high in (("1", 48), ("1.5", 67), ("2", 85)):
-            self.p.js(f"setPrefs({{topSize:'{size}'}}).then(()=>true)")
+        for size, high in (("1", 52), ("1.9", 74), ("1.4", 56)):
+            self.p.js(f"setPrefs({{topScale:'{size}'}}).then(()=>true)")
             self.p.wait(f"Math.abs({edge}-{high})<=1", f"栏高了，终端让到 {high}：" + str(self.p.js(edge)))
-            for q in (".dv-active-group .dv-active-tab .tab > span", ".dv-active-group .star"):
-                assert abs(middle(q) - high / 2) <= 1, (size, q, middle(q))
+            for q in (".dv-active-group .dv-active-tab .tab", ".dv-active-group .star", ".brand", ".top-pets [data-pet=typeDudu]", ".top-pets [data-pet=nap]"):
+                _, up, _, down = rect(q)
+                assert abs((up + down) / 2 - high / 2) <= 1, (size, q, up, down)
             tall = self.p.js("document.querySelector('.top-pets [data-pet=typeDudu]').getBoundingClientRect().height")
             assert abs(tall - 33 * float(size)) <= 1, tall
-        self.p.js("setPrefs({topRow:[]}).then(()=>true)")
-        self.p.wait(f"Math.abs({edge}-48)<=1", "不放就不占地方")
-        assert abs(middle(".brand") - 24) <= 1 and abs(middle(".dv-active-group .star") - 24) <= 1
-        self.p.js("setPrefs({topRow:DEFAULTS.topRow}).then(()=>true)")
+        tabs = self.p.js("[...document.querySelectorAll('.dv-tab .tab')].map(n=>n.getBoundingClientRect()).map(r=>[r.left,r.top,r.right,r.bottom])")
+        gaps = [tabs[0][0] - rect("#dock")[0], tabs[0][1], 56 - tabs[0][3]] + [b[0] - a[2] for a, b in zip(tabs, tabs[1:])]
+        assert len(tabs) == 2 and all(abs(gap - 10) <= 1 for gap in gaps), gaps
+        assert self.p.js("[...document.querySelectorAll('.dv-tab .tab')].every(n=>getComputedStyle(n).borderTopStyle==='solid'&&getComputedStyle(n).borderTopColor!==getComputedStyle(document.querySelector('#side')).backgroundColor)"), "看得见框"
+        self.p.js("setPrefs({topPlaces:[]}).then(()=>true)")
+        self.p.wait(f"Math.abs({edge}-52)<=1", "不放就不占地方")
+        self.p.js("setPrefs({topPlaces:DEFAULTS.topPlaces}).then(()=>true)")
         # 分成上下两块，只有上面那块有
         self.p.js("ACTIONS.below();true")
         self.p.wait("document.querySelectorAll('.top-pets').length===2", "分成两块")
-        self.p.wait("[...document.querySelectorAll('.dv-groupview')].map(g=>[g.querySelector('.dv-tabs-and-actions-container').offsetHeight,g.querySelector('.top-pets').children.length]).join('|')==='85,10|48,0'", "只有上面有")
-        self.p.wait(f"Math.abs({edge}-85)<=1", "终端没盖住标签")
+        self.p.wait("[...document.querySelectorAll('.dv-groupview')].map(g=>[g.querySelector('.dv-tabs-and-actions-container').offsetHeight,g.querySelector('.top-pets').children.length]).join('|')==='56,10|52,0'", "只有上面有")
+        self.p.wait(f"Math.abs({edge}-56)<=1", "终端没盖住标签")
         self.shot("top-below")
         self.p.js("closeTab(dock.activePanel.id);true")
         self.p.wait("document.querySelectorAll('.top-pets').length===1", "合回来")
@@ -1783,8 +1789,14 @@ class Run:
             for _ in range(times):
                 time.sleep(0.09)
                 self.p.key("x")
+                self.p.wait("waiting===null", "字一出来手就动")
                 seen.add(self.p.js(f"[{hands},{pet}.element.dataset.pose,{frame}].join()"))
             return seen
+        # 手和字在同一次重画里动，不多画一遍屏幕
+        self.p.js(f"window.order=[];{view(name)}.term.onRender(()=>order.push('字'));new MutationObserver(()=>order.push('手')).observe({pet}.element,{{attributes:true,attributeFilter:['style']}});true")
+        self.p.key("x")
+        self.p.wait("order.includes('手')", "动了")
+        assert self.p.js("order[0]") == "字", self.p.js("order.join('')")
         assert types() == {"12,type,14", "21,type,15"}, "只有 Bubu 在敲"
         self.shot("skin-typing")
         self.p.wait(f"{hands}==='00'", "停手就歇着")
@@ -1798,18 +1810,20 @@ class Run:
         tmux("send-keys", "-t", "工作", "C-u", sock=OUT)  # 刚才打的几个 x
         # 上面那栏：在设置里选要哪几只，在栏上拖着换位置
         self.p.js("openSettings('tmux');true")
-        choice = lambda pet: f"document.querySelector('#settings [data-set=\"topRow={pet}\"]')"
-        row = "prefs.topRow.map(p=>p[0]).join()"
-        where = f"Object.fromEntries([...{top}.children].map(n=>[n.dataset.pet,Math.round({top}.getBoundingClientRect().right-n.getBoundingClientRect().right)]))"
-        self.p.js("setPrefs({topSize:'1'}).then(()=>true)")
-        before = self.p.js(where)
+        choice = lambda pet: f"document.querySelector('#settings [data-set=\"topPlaces={pet}\"]')"
+        row = "prefs.topPlaces.map(p=>p[0]).join()"
+        where = f"Object.fromEntries([...{top}.children].filter(n=>n.style.visibility!=='hidden').map(n=>[n.dataset.pet,n.offsetLeft+n.offsetWidth/2]))"
+        spots = lambda: sorted(self.p.js(f"[...{top}.children].filter(n=>n.style.visibility!=='hidden').map(n=>[n.offsetLeft,n.offsetLeft+n.offsetWidth])"))
+        apart = lambda least: all(b[0] - a[1] >= least for a, b in zip(spots(), spots()[1:]))
+        self.p.js("setPrefs({topScale:'1'}).then(()=>true)")
+        off_center = lambda: (spots()[0][0] + spots()[-1][1] - self.p.js(f"{top}.clientWidth")) / 2
+        assert abs(off_center()) <= 1, off_center()
         for off in ("cookie", "nap"):
             self.p.js(f"{choice(off)}.click();true")
             self.p.wait(f"{choice(off)}.getAttribute('aria-pressed')==='false'", "拿掉了")
         self.p.js(f"{choice('cat')}.click();true")
-        self.p.wait(f"{row}==='typeDudu,typeBubu,kiss,bamboo,tea,peek,heart,scarf,cat'", "选好了")
-        after = self.p.js(where)
-        assert all(after[pet] == before[pet] for pet in after if pet != "cat"), (before, after)
+        self.p.wait(f"{row}==='cat,scarf,kiss,typeBubu,typeDudu,bamboo,heart,tea,peek'", "选好了")
+        assert abs(off_center()) <= 1 and apart(12), "拿掉、添上以后还在正中间"
         self.p.js(f"{choice('cat')}.scrollIntoView({{block:'center'}});true")
         self.shot("top-picker")
         self.p.key("Escape")
@@ -1819,26 +1833,31 @@ class Run:
             for part in (0.3, 0.7, 1):
                 self.p.mouse("mouseMoved", x + dx * part, y, button="left", buttons=1)
             self.p.mouse("mouseReleased", x + dx, y, button="left", clickCount=1)
-        slide("kiss", -500)  # 拖到左边空着的地方，别的不动
+        before = self.p.js(where)
+        slide("peek", 60)  # 拖到旁边空着的地方，别的不动
         moved = self.p.js(where)
-        assert abs(moved["kiss"] - after["kiss"] - 500) <= 1 and all(moved[pet] == after[pet] for pet in after if pet != "kiss"), (after, moved)
-        slide("kiss", 500 - 20)  # 拖到别的身上，挨着的让开，谁也不压着谁
-        self.p.wait(f"{row}.split(',').length===9", "一只没少")
-        spots = self.p.js(f"[...{top}.children].map(n=>n.getBoundingClientRect()).map(r=>[r.left,r.right])")
-        assert all(b[1] <= a[0] - 12 for a, b in zip(spots, spots[1:])) and spots[0][1] <= self.p.js(f"{top}.getBoundingClientRect().right") + 1, spots
-        assert self.p.js("JSON.parse(localStorage.prefs).topRow.length") == 9
-        self.p.js("setPrefs({topSize:'2'}).then(()=>true)")
-        shown = f"[...{top}.children].filter(n=>n.offsetTop<85&&n.offsetLeft>=0).length"
-        self.p.wait(f"{shown}===9", "大的也放得下" + str(self.p.js(f"[{top}.clientWidth,JSON.stringify(prefs.topRow)].join()")))
-        slide("typeDudu", -3000)
-        assert self.p.js(f"[{shown},{row}.split(',').at(-1)].join()") == "9,typeDudu", "拖到最左边，谁也没挤掉"
+        assert abs(moved["peek"] - before["peek"] - 60) <= 1 and all(abs(moved[pet] - before[pet]) <= 1 for pet in before if pet != "peek"), (before, moved)
+        slide("kiss", 130)  # 拖到别的身上，挨着的让开，谁也不压着谁
+        assert len(spots()) == 9 and apart(12), spots()
+        self.p.wait(f"{row}.indexOf('typeDudu')<{row}.indexOf('kiss')", "换了位置")
+        assert self.p.js("JSON.parse(localStorage.prefs).topPlaces.length") == 9
         assert self.p.js(f"document.activeElement==={view(name)}.term.textarea"), "拖完接着打字"
         self.shot("top-dragged")
+        self.p.js("setPrefs({topScale:'1.4'}).then(()=>true)")
+        slide("typeDudu", -3000)
+        assert len(spots()) == 9 and apart(16), "拖到最左边，谁也没挤掉"
+        assert self.p.js(f"{row}.split(',')[0]") == "typeDudu"
+        # 以前存的位置是离右边多远，换过来只留下选了哪几只
+        self.p.js("(p=>{delete p.topPlaces;p.topRow=[['typeDudu',0],['nap',300],['cat',13]];localStorage.prefs=JSON.stringify(p)})(JSON.parse(localStorage.prefs));true")
+        self.open()
+        assert self.p.js("JSON.stringify(prefs.topPlaces)") == '[["nap",null],["typeDudu",null],["cat",null]]'
+        self.p.wait(f"!!{side(name)}", "侧栏里有", 8); self.p.js(f"openSession('{name}');true"); self.p.wait(state_is(name, "open"), "接回来", 8)
+        self.p.wait(f"!{bar}.hidden", "栏也回来了")
         self.p.js("openSettings('tmux');true")
         tool = lambda text: f"[...document.querySelectorAll('#settings .pet-tools button')].find(b=>b.textContent==='{text}').click();true"
         self.p.js(tool("都不要")); self.p.wait(f"{top}.childElementCount===0", "都拿掉")
         self.p.js(tool("都放上")); self.p.wait(f"{top}.childElementCount===14", "都放上")
-        self.p.js("setPrefs({topRow:DEFAULTS.topRow}).then(()=>true)")
+        self.p.js("setPrefs({topPlaces:DEFAULTS.topPlaces}).then(()=>true)")
         self.p.key("Escape")
         self.p.js(f"{view(name)}.term.focus();true")
         # 有输出就跑，停了就站住，久了睡觉，点一下会跳
@@ -1870,6 +1889,14 @@ class Run:
         self.p.js("openSession('tmux:别的');true")
         self.p.wait(state_is("tmux:别的", "open"), "接上")
         self.p.wait(f"{view('tmux:别的')}.element.style.getPropertyValue('--bar-bottom')==='0px'", "认不出来的不留空", 8)
+        # 自己开的终端都关了，刷新的时候不会又冒出来一个
+        for own in sessions():
+            tmux("kill-session", "-t", "=" + own)
+        self.until(lambda: not sessions(), "都关了")
+        self.open()
+        self.p.wait(f"!!{side('tmux:别的')}", "侧栏里有", 8)
+        time.sleep(1)
+        assert not sessions(), sessions()
 
     def t42_pane_borders(self):
         """自己 tmux 里的分格：不用正好按在线上，也能拖。"""

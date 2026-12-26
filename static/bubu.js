@@ -150,7 +150,7 @@ const STICKERS = {
   bamboo: { box: [124, 48, 190, 214], who: [['panda', 'snackB']] },
   tea: { box: [124, 48, 180, 214], who: [['panda', 'drink']] },
   cookie: { box: [-14, 48, 180, 214], who: [['bear', 'snackA']] },
-  peek: { box: [-14, 48, 320, 124], who: [['bear', 'stand'], ['panda', 'blink']], peek: true },
+  peek: { box: [-14, 48, 320, 138], who: [['bear', 'stand'], ['panda', 'blink']], peek: true },
   heart: { box: [124, 48, 180, 214], who: [['panda', 'hug']] },
   scarf: { box: [-14, 14, 180, 248], who: [['bear', 'warm']] },
   nap: { box: [-24, 84, 350, 178], who: [['panda', 'sleep'], ['bear', 'sleep']], heart: [146, 100, 0.9] },
@@ -159,7 +159,7 @@ const STICKERS = {
 function bubuSticker({ box: [left, top, wide, tall], who, heart, peek }, scale) {
   const line = Math.max(0, 1.4 / scale - 4.4);
   const all = (only) => who.map(([name, pose]) => bubuBody(name, pose, line, only ? 1.3 / scale : 0, only, name === 'bear' ? 1 : -1)).join('');
-  // 趴在边上偷看：只露出头和两只爪子
-  const paws = peek ? [[34, 'bear'], [112, 'bear'], [178, 'panda'], [256, 'panda']].map(([x, name]) => `<ellipse cx="${x}" cy="168" rx="13" ry="10" fill="${name === 'bear' ? LOOKS.bear.fur : INK}" stroke-width="${4.4 + line}"/>`).join('') : '';
+  // 趴在木板后面偷看：只露出头和两只爪子
+  const paws = peek ? `<rect x="-8" y="168" width="308" height="15" rx="6" fill="#e7b27c" stroke-width="${4.4 + line}"/>` + [[34, 'bear'], [112, 'bear'], [178, 'panda'], [256, 'panda']].map(([x, name]) => `<ellipse cx="${x}" cy="168" rx="13" ry="10" fill="${name === 'bear' ? LOOKS.bear.fur : INK}" stroke-width="${4.4 + line}"/>`).join('') : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${wide * scale}" height="${tall * scale}" viewBox="${left} ${top} ${wide} ${tall}">${bubuClips()}<g ${bubuPen}>${all(true)}${all(false)}${paws}${heart ? bubuHeart(...heart) : ''}</g></svg>`;
 }

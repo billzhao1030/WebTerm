@@ -192,9 +192,9 @@ const SETTINGS = {
     petSize: { label: t`多大`, type: 'choice', value: '1', options: { 1: t`正好`, 1.4: t`大一点`, 1.9: t`很大` }, hint: t`大的会高出状态栏，挡住上面一点点字`, when: (p) => p.pet !== 'none' },
     petTypes: { label: t`打字时它也敲`, type: 'toggle', value: true, when: (p) => ['bear', 'panda', 'couple'].includes(p.pet) },
     petTypist: { label: t`谁来敲`, type: 'choice', value: 'bear', options: { bear: 'Bubu', panda: 'Dudu', both: t`两只一起` }, hint: t`只有一只敲的时候，另一只先走开，你停手了再回来`, when: (p) => p.pet === 'couple' && p.petTypes },
-    // [哪一只, 和右边那只隔多少像素]，从右往左排。有哪些见 toppets.js
-    topRow: { label: t`最上面那一栏`, type: 'pets', value: [['typeDudu', 0], ...['typeBubu', 'kiss', 'bamboo', 'tea', 'cookie', 'peek', 'heart', 'scarf', 'nap'].map((name) => [name, 13])], hint: t`点一下放上去，再点一下拿掉。放好以后，在最上面按住它左右拖，想放哪就放哪。`, when: (p) => skinned(p) || p.pet !== 'none' },
-    topSize: { label: t`最上面的多大`, type: 'choice', value: '2', options: { 1: t`小`, 1.5: t`中`, 2: t`大` }, hint: t`越大，最上面那一栏就越高，终端少一两行`, when: (p) => skinned(p) || p.pet !== 'none' },
+    // [哪一只, 离正中间多远]，从左往右。null 是没拖过，自己排。有哪些见 toppets.js
+    topPlaces: { label: t`最上面那一栏`, type: 'pets', value: ['nap', 'cookie', 'scarf', 'kiss', 'typeBubu', 'typeDudu', 'bamboo', 'heart', 'tea', 'peek'].map((name) => [name, null]), hint: t`点一下放上去，再点一下拿掉。放好以后，在最上面按住它左右拖，想放哪就放哪。`, when: (p) => skinned(p) || p.pet !== 'none' },
+    topScale: { label: t`最上面的多大`, type: 'choice', value: '1.4', options: { 1: t`小`, 1.4: t`中`, 1.9: t`大` }, hint: t`选大的话，最上面那一栏会高一些，终端少一行`, when: (p) => skinned(p) || p.pet !== 'none' },
   } },
   files: { title: t`文件`, items: {
     dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
@@ -221,7 +221,7 @@ function valid(key, value) {
   const { type, options, min, max, value: normal } = ITEMS[key];
   if (type === 'choice') return Object.hasOwn(options, value);
   if (type === 'color') return /^#[0-9a-f]{6}$/i.test(value);
-  if (type === 'pets') return Array.isArray(value) && value.length < 50 && value.every((pet) => Array.isArray(pet) && typeof pet[0] === 'string' && pet[1] >= 0 && pet[1] < 10000);
+  if (type === 'pets') return Array.isArray(value) && value.length < 50 && value.every((pet) => Array.isArray(pet) && typeof pet[0] === 'string' && (pet[1] === null || Number.isFinite(pet[1])));
   if (type === 'range') return value >= min && value <= max;
   return typeof value === typeof normal;
 }
@@ -234,6 +234,11 @@ try {
     saved = { theme: old.theme, size: old.size, weight: { bold: '700', normal: '400' }[old.weight], ...{ mac: { cjk: 'hei' }, maple: { cjk: 'maple', latin: 'maple' } }[old.font] };
   }
   for (const key of Object.keys(ITEMS)) if (saved[key] !== undefined && valid(key, saved[key])) prefs[key] = saved[key];
+  if (saved.topRow && !saved.topPlaces) { // 以前记的是离右边多远，现在都在中间，只留下选了哪几只
+    const chosen = saved.topRow.map(([name]) => name);
+    const usual = DEFAULTS.topPlaces.map(([name]) => name);
+    prefs.topPlaces = [...usual.filter((name) => chosen.includes(name)), ...chosen.filter((name) => !usual.includes(name))].map((name) => [name, null]);
+  }
   for (const key of ['rail', 'files']) prefs[key] = Boolean(saved[key]);
   if (saved.side >= 180 && saved.side <= 420) prefs.side = saved.side;
   if (saved.filesWidth >= 220 && saved.filesWidth <= 640) prefs.filesWidth = saved.filesWidth;

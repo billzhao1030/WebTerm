@@ -261,7 +261,7 @@ async function loadLayout() {
   focusActive();
   await refreshSessions();
   const { panels } = dock;
-  if (!sessions.some((s) => s.own) && !panels.some((p) => p.api.component === 'cards')) createSession(); // 一个都没有，直接给一个能用的
+  if (!layout && !sessions.length && !panels.length) createSession(); // 头一回来，什么都还没有，直接给一个能用的。以后刷新都不会自己开
 }
 
 // ---------- 侧栏 ----------

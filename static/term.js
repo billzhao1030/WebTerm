@@ -210,6 +210,7 @@ class TermView {
     term.attachCustomKeyEventHandler((event) => this.onKey(event));
     term.onData((text) => this.send(withCtrl(text)));
     term.onResize(() => this.syncSize());
+    term.onRender(strike);
     term.open(this.screen);
     try {
       const webgl = new WebglAddon.WebglAddon();
