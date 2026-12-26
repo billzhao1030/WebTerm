@@ -254,18 +254,21 @@ function accessPage() {
   if (!access) return [el('p', { className: 'hint', textContent: t`正在读取…` })];
   const row = (title, ...body) => el('div', { className: 'item' }, el('label', { textContent: title }), el('div', {}, ...body));
   const hint = (text) => el('p', { className: 'hint', textContent: text });
-  if (!access.login) {
-    return [row(t`别的设备`, hint(t`现在只有这台电脑自己能打开，不用密码。想从别的设备或 Tailscale 打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan（Mac 上是 mac/autostart.sh on --lan）。`))];
-  }
+  const encrypted = (url) => url.startsWith('https:'); // 不加密的是你自己的 Tailscale：它本来就加密，也只有你的设备在里面
   const addresses = access.addresses.map(({ url, tailscale }) => el('div', { className: 'address' },
-    el('code', { textContent: url }), ...(tailscale ? [el('span', { className: 'hint', textContent: 'Tailscale' })] : []),
-    el('button', { textContent: t`复制`, onclick: () => copyText(url) })));
+    el('code', { textContent: url }), el('button', { textContent: t`复制`, onclick: () => copyText(url) }),
+    ...(tailscale ? [el('span', { className: 'hint', textContent: encrypted(url) ? 'Tailscale' : t`Tailscale，不用密码` })] : [])));
+  if (!access.login) {
+    return addresses.length
+      ? [row(t`打开的地址`, ...addresses, hint(t`只有你自己 Tailscale 里的设备能打开。想从局域网也能打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan。`))]
+      : [row(t`别的设备`, hint(t`现在只有这台电脑自己能打开，不用密码。想从别的设备或 Tailscale 打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan。`))];
+  }
   const password = access.login === 'password'
     ? [passwordForm(), hint(access.local ? t`在这台电脑上改，不用输旧密码。改完以后，别的设备都要用新密码重新登录。` : t`改完以后，别的设备都要用新密码重新登录，这一台不用。`)]
     : access.login === 'none' ? [hint(t`没有设密码：能连到这台电脑的设备都能进来。`)]
       : [hint(t`密码由 Port Board 统一管理，去那边改。`)];
   return [
-    row(t`打开的地址`, ...addresses, hint(t`在别的设备的浏览器里打开。证书是自己签的，第一次会有警告，选择继续就行。`)),
+    row(t`打开的地址`, ...addresses, hint(t`在别的设备的浏览器里打开。https 的证书是自己签的，第一次会有警告，选择继续就行。`)),
     row(t`密码`, ...password),
   ];
 }
@@ -279,7 +282,7 @@ function helpPage() {
   const press = (action) => chordLabel(keyFor(action)) || t`没设`;
   const onlyHere = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
   return [
-    say(t`WebTerm 让你在浏览器或 App 里用一台 Linux 电脑的终端。命令都在那台电脑上跑，断网、关掉网页、合上笔记本都不会停，换一台设备打开还是这些终端。`),
+    say(t`WebTerm 让你在浏览器或 App 里用一台 Linux 或 Mac 电脑的终端。命令都在那台电脑上跑，断网、关掉网页、合上笔记本都不会停，换一台设备打开还是这些终端。`),
     row(t`在别的设备上打开`,
       el('div', { className: 'address' }, el('code', { textContent: location.origin }), el('button', { textContent: t`复制`, onclick: () => copyText(location.origin) })),
       el('p', { className: 'hint', textContent: onlyHere ? t`这个地址只有这台电脑自己能打开。想在别的设备上用，就在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan，它会列出能用的地址。` : t`浏览器里打开它，或者填进 App。那台设备要能连到这台电脑，比如在同一个网络，或者同一个 Tailscale 里。` })),

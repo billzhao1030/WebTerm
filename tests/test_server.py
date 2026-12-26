@@ -31,12 +31,14 @@ SSO_DIR = tempfile.TemporaryDirectory()
 os.environ["PORTBOARD_SSO"] = SSO_DIR.name + "/sso.json"  # 用自己的密码文件，不碰真的
 TEST_HOME = tempfile.TemporaryDirectory()
 os.environ["HOME"] = TEST_HOME.name  # 起的每个 shell 都会写 ~/.bash_history，别碰真的
+Path(TEST_HOME.name, ".bashrc").write_text("PS1='\\$ '\n")  # 提示符里没有主机名：它可能碰巧带着要找的字
 import notes  # noqa: E402
 import server  # noqa: E402
 from server import sso  # noqa: E402
 
 TMUX_SOCKET = f"webterm-test-{os.getpid()}"
 OUTSIDE_SOCKET = TMUX_SOCKET + "-out"
+MAC = sys.platform == "darwin"  # 那边的文件名必须是 UTF-8，也没有 /proc
 
 
 def tmux(*args, sock=TMUX_SOCKET):
@@ -198,8 +200,10 @@ while [ "$1" != -- ]; do shift; done; shift; exec "$@"
         self.assertEqual(list(sessions), ["乙", "甲", "tmux:工作 区"])  # 排过的先后也还在
         self.assertEqual((self.state / "apart").read_text(), "x\n" * 2)  # 两份 tmux 各单独起一次
         self.assertEqual({tmux("show-options", "-sv", "exit-empty", sock=s).stdout.strip() for s in (self.own, self.outside)}, {"on"})
-        self.assertEqual((sessions["甲"]["was"], sessions["乙"]["was"]), (["sleep"], []))
-        self.assertEqual(sessions["tmux:工作 区"]["was"], ["claude"])
+
+        async def was():  # 看守要先看过一眼
+            return [s["was"] for s in await self.call("GET", "/api/sessions")] == [[], ["sleep"], ["claude"]]
+        self.assertTrue(await eventually(was), await self.call("GET", "/api/sessions"))
         self.assertEqual(sessions["甲"]["last"], "sleep 4321")
 
         async def same_shape():
@@ -221,7 +225,7 @@ while [ "$1" != -- ]; do shift; done; shift; exec "$@"
             return b"\x1b]7337;P;" in data.split(b"\x1b]7337;R;")[1]
         self.assertTrue(await eventually(prompt_after), "新的 shell 接着录在后面")
         # 再重启一次：还没接着跑的命令，仍然记着
-        self.assertEqual(self.saved()["boot"], server.revive.BOOT.read_text().strip())
+        self.assertEqual(self.saved()["boot"], server.revive.boot_id())
         self.assertIn("claude 4321", json.dumps(self.saved()))
 
 
@@ -265,7 +269,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             (root / "断链").symlink_to("nowhere")
             (root / "locked").mkdir(mode=0)
             odd = os.fsencode(root) + b"/\xff\x1b"
-            os.mkdir(odd)
+            os.mkdir(odd if not MAC else os.fsencode(root) + "/é\x1b".encode())
             missing = f"{top}/nope"
             status, dirs = await self.look("/api/dirs", paths=[top, f"{top}/locked", missing, f"{top}/b.txt"])
             self.assertEqual(status, 200)
@@ -413,7 +417,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await term.ws.send_bytes(data)
         async with self.http.get("/api/sessions") as r:  # 大粘贴期间别的请求照样有响应
             self.assertEqual(r.status, 200)
-        await term.expect(hashlib.sha256(data).hexdigest(), 20)
+        await term.expect(hashlib.sha256(data).hexdigest(), 50)
 
     async def test_ctrl_c_works_while_output_floods(self):
         name, term = await self.shell(ack=False)
@@ -471,7 +475,8 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await eventually(client_gone))
 
         async def no_children():  # 僵尸也算在内
-            return not Path(f"/proc/{self.proc.pid}/task/{self.proc.pid}/children").read_text().strip()
+            rows = subprocess.run(["ps", "-axo", "ppid=,comm="], capture_output=True, text=True).stdout.splitlines()
+            return not [row for row in rows if row.split()[0] == str(self.proc.pid)]
 
         self.assertTrue(await eventually(no_children))
         self.assertIn(name, await self.sessions())
@@ -492,7 +497,8 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
     async def test_odd_existing_names(self):
         for wanted in ("my proj/x 50% 中.文", "$1", "wor"):
             tmux("new-session", "-d", "-s", wanted, sock=OUTSIDE_SOCKET)
-            name = wanted.replace(".", "_")  # tmux 自己会换掉点
+            kept = wanted in tmux("list-sessions", "-F", "#{session_name}", sock=OUTSIDE_SOCKET).stdout.splitlines()
+            name = wanted if kept else wanted.replace(".", "_")  # tmux 3.8 以前自己会换掉点
             tmux("new-session", "-d", "-s", name + "k", sock=OUTSIDE_SOCKET)  # 前缀相同的另一个会话不能被误伤
             plain, name = name, server.OUTSIDE + name
             self.assertIn(name, await self.sessions())
@@ -522,7 +528,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             name = await self.create(cwd=cwd)
 
             async def there():
-                return (await self.sessions())[name]["cwd"] == cwd
+                return (await self.sessions())[name]["cwd"] == os.path.realpath(cwd)
 
             self.assertTrue(await eventually(there))
         for bad in ("relative", "/nope/nope", 5, None):
@@ -592,9 +598,15 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((used - translated, translated - used), (set(), set()), "（没翻的，多余的）")
 
     async def test_errors_follow_the_language(self):
-        for language, wanted in (("zh-CN,zh;q=0.9", "没有权限"), ("en", "No permission"), ("", "No permission")):
-            async with self.http.post("/api/dirs", json={"paths": ["/root"]}, headers={"Accept-Language": language}) as r:
-                self.assertIn(wanted, json.dumps(await r.json(), ensure_ascii=False))
+        with tempfile.TemporaryDirectory() as tmp:
+            locked = Path(tmp) / "locked"
+            locked.mkdir(mode=0)  # 别指望 /root：有的 Mac 上 /var/root 谁都能看
+            try:
+                for language, wanted in (("zh-CN,zh;q=0.9", "没有权限"), ("en", "No permission"), ("", "No permission")):
+                    async with self.http.post("/api/dirs", json={"paths": [str(locked)]}, headers={"Accept-Language": language}) as r:
+                        self.assertIn(wanted, json.dumps(await r.json(), ensure_ascii=False))
+            finally:
+                locked.chmod(0o700)
 
     async def upload(self, folder, name, data):
         async with self.http.post("/api/upload", params={"dir": str(folder), "name": name}, data=data) as r:
@@ -650,11 +662,11 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             (tmp / "新 的/里面.txt").write_text("1")
             (tmp / "a.txt").write_text("first")
             (tmp / "link").symlink_to(tmp / "新 的")
-            odd = Path(os.fsdecode(os.fsencode(tmp) + b"/\xff%41"))
+            odd = Path(os.fsdecode(os.fsencode(tmp) + (b"/e%41" if MAC else b"/\xff%41")))
             odd.write_text("odd")
             first = await remove(tmp / "a.txt")
             self.assertEqual(first, trash / "files/a.txt")
-            self.assertRegex((trash / "info/a.txt.trashinfo").read_text(), rf"^\[Trash Info\]\nPath={re.escape(str(tmp))}/a\.txt\nDeletionDate=\d{{4}}-\d\d-\d\dT[\d:]{{8}}\n$")
+            self.assertRegex((trash / "info/a.txt.trashinfo").read_text(), rf"^\[Trash Info\]\nPath={re.escape(os.path.realpath(tmp))}/a\.txt\nDeletionDate=\d{{4}}-\d\d-\d\dT[\d:]{{8}}\n$")
             (tmp / "a.txt").write_text("second")
             second = await remove(tmp / "a.txt")
             self.assertNotEqual(first, second)
@@ -709,7 +721,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((headers["Content-Type"], headers["X-Content-Type-Options"]), ("application/octet-stream", "nosniff"))
             (tmp / "x.html").write_text("<script>1</script>")
             self.assertEqual((await self.fetch(tmp / "x.html"))[1]["Content-Type"], "application/octet-stream")
-            odd = Path(os.fsdecode(os.fsencode(tmp) + b"/\xff"))
+            odd = Path(os.fsdecode(os.fsencode(tmp) + (b"/e" if MAC else b"/\xff")))
             odd.write_bytes(b"")
             self.assertEqual((await self.fetch(odd))[::2], (200, b""))
             # 文件夹：打成一个包
@@ -774,7 +786,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
             async def there():  # 刚起来的一瞬间，新进程可能还没切到那个目录
                 async with self.http.get("/api/sessions") as r:
-                    return next(s["cwd"] for s in await r.json() if s["name"] == name) == wanted
+                    return next(s["cwd"] for s in await r.json() if s["name"] == name) == os.path.realpath(wanted)
             self.assertTrue(await eventually(there), cwd)
 
     async def test_monitor(self):
@@ -784,8 +796,9 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
         status, first = await get("/api/monitor")
         self.assertEqual(status, 200)
-        self.assertEqual(len(first["cores"]), len([line for line in Path("/proc/stat").read_text().splitlines() if re.match(r"cpu\d", line)]))
-        self.assertEqual(round(first["memory"]["total"]), round(int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) / 1024))
+        self.assertEqual(len(first["cores"]), os.cpu_count())
+        total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        self.assertEqual(round(first["memory"]["total"]), round(total / 1024 / 1024))
         self.assertEqual(first["disks"][0]["path"], "/")
         busy = await asyncio.create_subprocess_exec(sys.executable, "-c", "while True: pass")
         try:
@@ -796,7 +809,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             busy.kill()
             await busy.wait()
         self.assertGreater(row["cpu"], 30)
-        self.assertEqual((row["user"], row["command"]), (getpass.getuser(), f"{sys.executable} -c while True: pass"))
+        self.assertEqual((row["user"], row["command"].partition(" ")[2]), (getpass.getuser(), "-c while True: pass"))
         self.assertTrue(second["history"] and all(point["ts"] > first["ts"] for point in second["history"]))  # 只给没见过的
         several = await asyncio.gather(*(get("/api/monitor") for _ in range(5)))
         self.assertEqual(len({one["ts"] for _, one in several}), 1)  # 几个人同时看，只采一次
@@ -835,6 +848,15 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             os.link(tmp / "a.sh", tmp / "same.sh")
             self.assertEqual((await save("a.sh", "3", (await read("a.sh"))["version"]))[0], 200)
             self.assertEqual((tmp / "same.sh").read_text(), "3")
+            # 贴在文件上的属性还在
+            (tmp / "tagged").write_text("1")
+            if MAC:
+                subprocess.run(["xattr", "-w", "user.tag", "red", tmp / "tagged"], check=True)
+            else:
+                os.setxattr(tmp / "tagged", "user.tag", b"red")
+            self.assertEqual((await save("tagged", "2", (await read("tagged"))["version"]))[0], 200)
+            tag = subprocess.check_output(["xattr", "-p", "user.tag", tmp / "tagged"]).strip() if MAC else os.getxattr(tmp / "tagged", "user.tag")
+            self.assertEqual((tag, (tmp / "tagged").read_text()), (b"red", "2"))
             # 别处改过：不盖掉
             old = (await read("crlf.txt"))["version"]
             (tmp / "crlf.txt").write_text("别人改的")
@@ -982,7 +1004,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await told())
         self.assertTrue(await eventually(told, 18))
         news = await told()
-        self.assertEqual((news["kind"], news["program"]), ("done", "python3"))
+        self.assertEqual((news["kind"], news["program"]), ("done", "python3"))  # macOS 上的 Python.app 也要叫回 python3
         term = await self.attach(name)
         await asyncio.sleep(1.1)
         await term.type("x")
@@ -1026,7 +1048,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("你好".encode(), log)
         again, notes = await self.read_log(await self.cards(name), lambda log, notes: "live" in notes)
         self.assertIn(log.split(b"7337;C;")[1][:40], again)
-        directory = next((self.state / "log").iterdir())
+        directory = self.state / "log" / (await self.sessions())[name]["log"]
         self.assertEqual((directory.stat().st_mode & 0o777, next(directory.iterdir()).stat().st_mode & 0o777), (0o700, 0o600))
 
     async def test_log_survives_flood_without_growing(self):
@@ -1102,6 +1124,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             proc.terminate()
             proc.wait(10)
 
+    @unittest.skipIf(MAC, "macOS 把它当成普通的 IPv4 连接，查得到主人")
     async def test_unidentifiable_client_is_rejected(self):
         # 从 IPv6 socket 连过来的不在 /proc/net/tcp 里，查不到主人
         def request():
@@ -1308,6 +1331,22 @@ class PasswordTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await r.json())["login"], "none")
         self.assertEqual(await self.status(http, "POST", "/api/password", json={"new": "whatever 12345"}), 409)
 
+    async def test_own_tailscale_is_listed(self):
+        """用户态的 tailscaled 没有网卡，要问它自己。网卡上的 tailnet 是别的 tailscaled 的，不能混进来。"""
+        tools = self.state / "bin"
+        tools.mkdir()
+        for name, does in {"ps": 'echo "/usr/sbin/tailscaled --state=x --socket=/run/system.sock"; echo "/usr/sbin/tailscaled --tun=userspace-networking --socket=/tmp/own.sock --port=0"',
+                           "tailscale": '[ "$*" = "--socket=/tmp/own.sock ip -4" ] && echo 100.64.1.2 || echo 100.64.9.9'}.items():
+            (tools / name).write_text(f"#!/bin/sh\n{does}\n")
+            (tools / name).chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}"):
+            self.start("--login", "none")
+            self.assertIn("http://100.64.1.2:", self.command("--check"))
+            async with self.visitor().get("/api/access") as r:
+                found = (await r.json())["addresses"]
+        self.assertIn({"url": f"http://100.64.1.2:{self.port}/", "tailscale": True}, found)
+        self.assertNotIn("100.64.9.9", str(found))
+
     async def test_tailscale_address_works_too(self):
         tailnet = next((a for a in server.login.addresses() if a.startswith("100.")), None)
         if not tailnet:
@@ -1326,6 +1365,15 @@ class PasswordTest(unittest.IsolatedAsyncioTestCase):
 
 
 class PureTest(unittest.TestCase):
+    @unittest.skipUnless(MAC, "只有 macOS 的 python3 会换成 Python.app 再跑")
+    def test_framework_python_keeps_its_name(self):
+        app = "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
+        self.assertEqual(server.macos.plain_argv([app, "train.py", "--epochs", "3"]), ["python3", "train.py", "--epochs", "3"])
+        self.assertEqual(server.macos.plain_argv(["/usr/bin/vim", "x"]), ["/usr/bin/vim", "x"])
+        with mock.patch.object(server, "terminal_group", return_value=7), mock.patch.object(server.macos.psutil, "Process") as process:
+            process.return_value.cmdline.return_value = [app, "train.py"]
+            self.assertEqual(server.foreground(1), (7, "train.py"))
+
     def test_https_redirect_ignores_junk(self):
         for head in (b"", b"\xff\xfe", b"POST / HTTP/1.1\r\nHost: a\r\n\r\n", b"GET / HTTP/1.1\r\n\r\n",
                      b"GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n"):

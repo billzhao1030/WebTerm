@@ -12,6 +12,7 @@ README 里没写的细节都在这里，用到时再查。
 - [什么会断，什么不会](#什么会断什么不会)
 - [谁能进来](#谁能进来)
 - [开机自启](#开机自启)
+- [装在 Mac 上](#装在-mac-上)
 - [存了些什么](#存了些什么)
 - [开发](#开发)
 
@@ -25,9 +26,9 @@ README 里没写的细节都在这里，用到时再查。
 ### 加了 --lan 以后
 
 - **地址。** 这台机器的每个 IPv4 地址都能用，Tailscale 的 100.x 也算。`python3 server.py --lan --check` 能再列一遍。浏览器里直接敲 `IP:8822` 就行，会自动转到 https。
-- **密码。** 第一次启动时生成，只显示那一次。每台设备输一次，90 天内不用再输。`python3 server.py --password` 换一个，马上生效，所有设备都要重新登录。
+- **密码。** 第一次启动时生成，只显示那一次。每台设备输一次，90 天内不用再输。想换就到“设置 → 访问”，或者运行 `python3 server.py --password`，马上生效，别的设备都要重新登录。
 - **证书。** 是自己签的，浏览器第一次会警告。桌面 App 问一次就记住。
-- **打不开？** 可能被防火墙挡了。用 ufw 的话，运行 `sudo ufw allow 8822/tcp`。
+- **打不开？** 可能被防火墙挡了。用 ufw 的话，运行 `sudo ufw allow 8822/tcp`。Mac 上到系统设置 → 网络 → 防火墙里，允许 Python 接受传入连接。
 - **不要密码。** `--login none` 让能连到这个端口的人都进来。同一个 Wi-Fi 里的人都算，所以只用在每台设备你都信得过的网络里。
 
 ### 不加 --lan 的 Tailscale
@@ -172,6 +173,7 @@ Claude Code、nano、less、htop、ssh 这类程序会自动切成传统终端�
 - **文件**：隐藏文件、排序、文件夹排在前面、删除前先问。
 - **提醒**：提醒哪些事、命令跑多久才算、内存显存磁盘快满时说一声、显卡忙了很久又停下来时说一声、响一声（http 网址也能响）。
 - **快捷键**：点一下再按新的组合就改好了，撞了会从原来那个动作拿走。
+- **访问**：别的设备能打开的地址，还有改密码。在服务器自己上面改，不用输旧密码。
 - **App**：下载桌面 App；在 App 里能换一台电脑、让窗口总在最前面、开机自动打开（Mac 和 Windows）。还能把一台设备的设置存成公用的，在别的设备上一点就用。
 
 SF Mono 是苹果的，不能随网页发。Mac 的 App 和 Safari 直接能用；别的浏览器要先把它装进系统，见 https://developer.apple.com/fonts/ ，没有时用 JetBrains Mono。
@@ -208,7 +210,7 @@ Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 
 
 1. **看从哪个地址进来的。** 不加 `--lan` 就只开 127.0.0.1。加了以后，从别的地址进来都要登录，除非你选了 `--login none`。密码输错了，同一个地址要等一秒才能再试。
    127.0.0.1 不用密码，但只认本用户的连接：机器上可能还有别的账号，光绑回环挡不住他们。
-   服务从 `/proc/net/tcp` 查出连接另一头属于哪个 uid，不是自己的就拒绝。
+   服务从 `/proc/net/tcp`（Mac 上是内核自己的连接表）查出连接另一头属于哪个 uid，不是自己的就拒绝。
    SSH 转发和用户态的 tailscaled 都跑在这个账号下，所以能过。
 2. **Host 头**只能是 IP、`localhost`、不带点的机器名或 `*.ts.net`，防 DNS rebinding。
 3. **WebSocket 和所有会改东西的请求**，Origin 必须和 Host 一致，防别的网页偷偷连过来。
@@ -226,6 +228,17 @@ Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 
   默认设置会在重启服务时把所有会话一起杀掉。
 - **PATH 抄的是你跑脚本时的**，这样会话里的 `python3` 和你平时用的是同一个。
 
+## 装在 Mac 上
+
+[安装](../README.zh-CN.md#快速开始)要用 Homebrew 的 `tmux` 和 `bash`，Python 的包装在 `.venv` 里。之后一样用 `./autostart.sh on`、`off`、`status`，有几处不同：
+
+- **登录以后才启动，不是一开机就启动。** 脚本写的是 `~/Library/LaunchAgents/com.webterm.server.plist`。重启以后，要有人先登录这台 Mac。
+- **Mac 睡着了就连不上。** 到系统设置 → 能耗里打开“显示器关闭时，防止自动进入睡眠”，笔记本在电池 → 选项里。笔记本合上盖子还是会睡，除非接着电源和外接显示器。
+- **新终端用的是 bash**，你平时用 zsh 也一样。它读 `~/.bash_profile`，不读 `~/.zshrc`。
+- **可以点图标打开。** `mac/make-app.sh` 生成一个小 App，在桌面放一个快捷方式。点它会在需要时启动服务，再打开网页。它不是[桌面 App](#桌面-app)，那个能连任何一台服务器。
+- **删掉的文件在 `~/.local/share/Trash/files`**，不在程序坞的废纸篓里。撤销照样能用，但清倒废纸篓清不掉它们。
+- **系统监控里没有 GPU**，因为数字来自 `nvidia-smi`。
+
 ## 存了些什么
 
 - 让程序一直活着靠的是一份私有的 tmux（`tmux -L webterm`，配置在 `engine.conf`），和你自己的 tmux 互不相干。
@@ -239,8 +252,8 @@ Ctrl+W、Ctrl+T、Ctrl+N 是浏览器自己的快捷键，网页拦不住（App 
 ### 测试
 
 ```bash
-python3 tests/test_server.py    # 服务端，约 20 秒
-python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，十五组并行，约 30 秒（要 pip install websocket-client）
+python3 tests/test_server.py    # 服务端，约 40 秒
+python3 tests/e2e.py            # 用无头 Chrome 走一遍页面，十七组并行，约 30 秒（要 pip install websocket-client）
 cd app && npm ci && npm test    # 桌面 App，没有屏幕的机器上用 node test/app.js --headless
 ```
 

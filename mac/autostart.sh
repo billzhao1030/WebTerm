@@ -5,6 +5,7 @@
 #   mac/autostart.sh off                     # 取消自启并停掉网页服务（终端不受影响）
 #   mac/autostart.sh status
 set -e
+say() { case "${LC_ALL:-$LANG}" in zh*) echo "$1" ;; *) echo "$2" ;; esac; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL=com.webterm.server
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -25,10 +26,10 @@ xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 case "${1:-status}" in
   on)
     shift
-    [ -x "$PYTHON" ] || { echo "✗ 没有 $PYTHON：先在 $ROOT 里 python3 -m venv .venv && .venv/bin/pip install aiohttp psutil"; exit 1; }
-    "$PYTHON" -c 'import aiohttp, psutil' 2>/dev/null || { echo "✗ 缺依赖：$PYTHON -m pip install aiohttp psutil"; exit 1; }
-    PATH="$(clean_path)" command -v tmux >/dev/null || { echo "✗ 没装 tmux：brew install tmux"; exit 1; }
-    [ -x /opt/homebrew/bin/bash ] || [ -x /usr/local/bin/bash ] || { echo "✗ 系统自带的 bash 太老：brew install bash"; exit 1; }
+    [ -x "$PYTHON" ] || { say "✗ 没有 $PYTHON：先在 $ROOT 里运行 python3 -m venv .venv && .venv/bin/pip install aiohttp psutil" "✗ $PYTHON is missing: in $ROOT, run python3 -m venv .venv && .venv/bin/pip install aiohttp psutil"; exit 1; }
+    "$PYTHON" -c 'import aiohttp, psutil' 2>/dev/null || { say "✗ 缺依赖：$PYTHON -m pip install aiohttp psutil" "✗ Packages are missing: $PYTHON -m pip install aiohttp psutil"; exit 1; }
+    PATH="$(clean_path)" command -v tmux >/dev/null || { say "✗ 没装 tmux：brew install tmux" "✗ tmux is not installed: brew install tmux"; exit 1; }
+    [ -x /opt/homebrew/bin/bash ] || [ -x /usr/local/bin/bash ] || { say "✗ 系统自带的 bash 太老：brew install bash" "✗ The bash that comes with macOS is too old: brew install bash"; exit 1; }
     (cd "$ROOT" && "$PYTHON" server.py --check "$@")
     echo
     mkdir -p "$(dirname "$PLIST")" "$ROOT/logs"
@@ -68,20 +69,20 @@ PLIST
     sleep 1
     launchctl bootstrap "$DOMAIN" "$PLIST"
     launchctl enable "$DOMAIN/$LABEL"
-    echo "✓ 已装上开机自启（登录后自动运行），日志在 $ROOT/logs/webterm.log"
+    say "✓ 已经在跑了，以后登录这台 Mac 就自动启动。日志在 $ROOT/logs/webterm.log" "✓ Running, and it starts whenever you log in to this Mac. Log: $ROOT/logs/webterm.log"
     ;;
   off)
     launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
     rm -f "$PLIST"
-    echo "✓ 已取消开机自启，网页服务已停（终端照常跑）"
+    say "✓ 已取消开机自启，网页服务已停（终端照常跑）" "✓ Removed. The web service has stopped, and your terminals keep running"
     ;;
   status)
     if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
       launchctl print "$DOMAIN/$LABEL" | grep -E "^\s*(state|pid|last exit code) =" || true
     else
-      echo "· 没装开机自启（mac/autostart.sh on）"
+      say "· 没装开机自启（./autostart.sh on）" "· Not installed (./autostart.sh on)"
     fi
     ;;
   *)
-    echo "用法: $0 on [参数]|off|status"; exit 1 ;;
+    say "用法: $0 on [参数]|off|status" "Usage: $0 on [options]|off|status"; exit 1 ;;
 esac

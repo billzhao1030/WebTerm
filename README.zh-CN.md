@@ -2,7 +2,7 @@
 <h1 align="center">WebTerm</h1>
 
 <p align="center">
-  <strong>在任何浏览器或桌面 App 里，用你那台 Linux 的终端。</strong><br>
+  <strong>在任何浏览器或桌面 App 里，用你那台 Linux 或 Mac 的终端。</strong><br>
   每条命令是一张卡片，关掉窗口，终端照样在跑。<br>
   合上电脑，拿起手机，接着干。
 </p>
@@ -12,6 +12,7 @@
   <a href="https://github.com/billzhao1030/WebTerm/actions/workflows/build.yml"><img src="https://github.com/billzhao1030/WebTerm/actions/workflows/build.yml/badge.svg?branch=main" alt="自动测试"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3b3978" alt="Python 3.11 以上">
   <img src="https://img.shields.io/badge/build%20step-none-2d6a4f" alt="没有构建步骤">
+  <img src="https://img.shields.io/badge/server-Linux%20%7C%20Mac-5b3a8c" alt="服务器能装在 Linux 和 Mac 上">
   <img src="https://img.shields.io/badge/app-Mac%20%7C%20Windows%20%7C%20Linux-1f4e79" alt="Mac、Windows、Linux 都有 App">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-444" alt="MIT 许可证"></a>
 </p>
@@ -106,7 +107,9 @@ WebTerm 把这些放进了一个网页。
 
 ## 快速开始
 
-装在你想远程用的那台 Linux 上。要有 `tmux` 和 Python 3.11 以上，不用 root。
+装在你想远程用的那台电脑上。
+
+**Linux。** 要有 `tmux` 和 Python 3.11 以上，不用 root。
 
 ```bash
 git clone https://github.com/billzhao1030/WebTerm.git
@@ -115,7 +118,18 @@ python3 -m pip install aiohttp
 ./autostart.sh on --lan
 ```
 
-它马上启动，以后开机也会自己起来，并告诉你去哪里打开：
+**Mac。** 要先装 [Homebrew](https://brew.sh)。系统自带的 bash 太老，WebTerm 用 Homebrew 装的那个。
+
+```bash
+brew install tmux bash python
+git clone https://github.com/billzhao1030/WebTerm.git
+cd WebTerm
+python3 -m venv .venv
+.venv/bin/pip install aiohttp psutil
+./autostart.sh on --lan
+```
+
+它马上启动，以后重启电脑也会自己起来，并告诉你去哪里打开：
 
 ```
 WebTerm 的地址：
@@ -132,10 +146,12 @@ WebTerm 的地址：
 | 你想 | 运行 |
 |---|---|
 | 只在这台机器上试试 | `python3 server.py` |
-| 换成自己的密码 | `python3 server.py --password` |
+| 换成自己的密码 | 网页里“设置 → 访问”，或者 `python3 server.py --password` |
 | 网络里的人你都信得过，不要密码 | `./autostart.sh on --lan --login none` |
 | 不开放到网络上，只从 SSH 进来 | `./autostart.sh on`，再在自己电脑上跑 `ssh -N -L 8822:127.0.0.1:8822 你@服务器` |
 | 卸掉服务 | `./autostart.sh off` |
+
+在 Mac 上，表里的 `python3` 换成 `.venv/bin/python`。Mac 睡着了就连不上，要[让它别睡](docs/guide.zh-CN.md#装在-mac-上)。
 
 > [!WARNING]
 > 能进来的人，就能用你的账号执行任何命令。别把 WebTerm 放到公网上；`--login none` 只用在每台设备你都信得过的网络里。
@@ -165,7 +181,7 @@ App 没有签名，Mac 和 Windows 第一次打开会拦一下，[这样打开](
 ```
 
 - **程序靠一份私有的 tmux 活着**，重启网页服务不会断，和你自己的 tmux 互不相干。
-- **服务端是普通的 Python，只依赖 `aiohttp`。** 网页是普通的 JavaScript，不用打包，不用编译。
+- **服务端是普通的 Python，只依赖 `aiohttp`，Mac 上多一个 `psutil`。** 网页是普通的 JavaScript，不用打包，不用编译。
 - **东西都留在你的机器上。** 没有账号，没有云服务，不收集任何数据。
 
 ```
@@ -176,6 +192,7 @@ App 没有签名，Mac 和 Windows 第一次打开会拦一下，[这样打开](
 ├── revive.py          重启后把终端开回来
 ├── shell.bash         提示符和命令前后的记号
 ├── sysmon/            系统监控
+├── macos.py、mac/     Mac 上不一样的地方，和它的启动脚本
 ├── static/            网页：卡片、文件、设置、主题
 ├── app/               桌面 App（Electron）
 └── tests/             服务端、浏览器、App 的测试
@@ -183,7 +200,7 @@ App 没有签名，Mac 和 Windows 第一次打开会拦一下，[这样打开](
 
 ## 现在的状态
 
-WebTerm 还很新，在一台 Ubuntu 上开发，也在上面用着。每次推送都会在 GitHub 上测试，App 也会在 Mac、Windows、Linux 上打包并启动一遍。
+WebTerm 还很新，在一台 Ubuntu 上开发，也在上面用着，Mac 版的服务器是新加的。每次推送都会在 GitHub 上测试：服务器在 Linux 和 Mac 上测，App 在 Mac、Windows、Linux 上打包并启动一遍。
 Safari、Firefox、真的手机和真的中文输入法还没有人手动试过，[遇到问题欢迎告诉我](https://github.com/billzhao1030/WebTerm/issues)。
 
 想自己跑测试或打包 App，看[开发](docs/guide.zh-CN.md#开发)。
@@ -197,7 +214,7 @@ Safari、Firefox、真的手机和真的中文输入法还没有人手动试过�
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.3.0},
+  version = {1.4.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```

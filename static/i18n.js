@@ -40,8 +40,10 @@ const EN = {
 
   // 设置 · 访问
   '访问': 'Access', '正在读取…': 'Loading…', '别的设备': 'Other devices', '打开的地址': 'Addresses', '密码': 'Password',
-  '现在只有这台电脑自己能打开，不用密码。想从别的设备或 Tailscale 打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan（Mac 上是 mac/autostart.sh on --lan）。': 'Only this computer can open it now, without a password. To open it from other devices or over Tailscale, run ./autostart.sh on --lan on the computer with WebTerm (mac/autostart.sh on --lan on a Mac).',
-  '在别的设备的浏览器里打开。证书是自己签的，第一次会有警告，选择继续就行。': 'Open one in a browser on another device. The certificate is self-signed, so the browser warns you the first time. Choose to continue.',
+  '现在只有这台电脑自己能打开，不用密码。想从别的设备或 Tailscale 打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan。': 'Only this computer can open it now, without a password. To open it from other devices or over Tailscale, run ./autostart.sh on --lan on the computer with WebTerm.',
+  '在别的设备的浏览器里打开。https 的证书是自己签的，第一次会有警告，选择继续就行。': 'Open one in a browser on another device. The certificate for https is self-signed, so the browser warns you the first time. Choose to continue.',
+  'Tailscale，不用密码': 'Tailscale, no password',
+  '只有你自己 Tailscale 里的设备能打开。想从局域网也能打开，在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan。': 'Only devices in your own Tailscale can open it. To open it from the local network too, run ./autostart.sh on --lan on the computer with WebTerm.',
   '旧密码': 'Current password', '新密码': 'New password', '再输一次': 'New password again', '改密码': 'Change password', '随机生成一个': 'Generate one',
   '新密码至少 {} 个字符': 'Use at least {} characters', '两次输的新密码不一样': 'The new passwords do not match',
   '密码改好了。别的设备要用新密码重新登录': 'Password changed. Other devices have to log in again with the new one',
@@ -157,7 +159,7 @@ const EN = {
 
   // 帮助
   '帮助': 'Help', '复制': 'Copy', '帮助：这是什么，怎么用': 'Help: what this is and how to use it',
-  'WebTerm 让你在浏览器或 App 里用一台 Linux 电脑的终端。命令都在那台电脑上跑，断网、关掉网页、合上笔记本都不会停，换一台设备打开还是这些终端。': 'WebTerm lets you use the terminals of a Linux computer from a browser or the app. Commands run on that computer. They keep going when the network drops, the page is closed or your laptop sleeps, and you find the same terminals on any device.',
+  'WebTerm 让你在浏览器或 App 里用一台 Linux 或 Mac 电脑的终端。命令都在那台电脑上跑，断网、关掉网页、合上笔记本都不会停，换一台设备打开还是这些终端。': 'WebTerm lets you use the terminals of a Linux computer or a Mac from a browser or the app. Commands run on that computer. They keep going when the network drops, the page is closed or your laptop sleeps, and you find the same terminals on any device.',
   '在别的设备上打开': 'Open on another device', '浏览器里打开它，或者填进 App。那台设备要能连到这台电脑，比如在同一个网络，或者同一个 Tailscale 里。': 'Open it in a browser or enter it in the app. The device must be able to reach this computer, for example on the same network or the same Tailscale.',
   '这个地址只有这台电脑自己能打开。想在别的设备上用，就在装了 WebTerm 的电脑上运行 ./autostart.sh on --lan，它会列出能用的地址。': 'Only this computer can open this address. To use other devices, run ./autostart.sh on --lan on the computer where WebTerm is installed. It lists the addresses that work.',
   '运行命令': 'Run commands', '在底下打字，回车运行，Shift+回车换行，Tab 补全，↑ 翻以前的。每条命令一张卡片，鼠标移上去能复制输出、再跑一次。': 'Type at the bottom and press Enter. Shift+Enter starts a new line, Tab completes, and ↑ goes through earlier commands. Each command gets a card. Point at it to copy its output or run it again.',

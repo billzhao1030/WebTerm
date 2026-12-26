@@ -12,6 +12,7 @@ Everything the README leaves out. Read it when you need it.
 - [What survives and what does not](#what-survives-and-what-does-not)
 - [Who can get in](#who-can-get-in)
 - [Start at boot](#start-at-boot)
+- [On a Mac](#on-a-mac)
 - [What is stored](#what-is-stored)
 - [Development](#development)
 
@@ -25,9 +26,9 @@ Everything the README leaves out. Read it when you need it.
 ### With --lan
 
 - **Addresses.** WebTerm listens on every IPv4 address of the machine, including the 100.x address of Tailscale. `python3 server.py --lan --check` prints them again. Typing `IP:8822` is enough, because plain http is sent on to https.
-- **Password.** The first start makes one and shows it once. Each device types it once and stays logged in for 90 days. `python3 server.py --password` sets a new one, which works at once and logs every device out.
+- **Password.** The first start makes one and shows it once. Each device types it once and stays logged in for 90 days. Change it in Settings → Access, or with `python3 server.py --password`. The new one works at once and logs the other devices out.
 - **Certificate.** It is self-signed, so browsers warn the first time. The desktop app asks once and then remembers it.
-- **Nothing loads?** A firewall may be in the way. With ufw, run `sudo ufw allow 8822/tcp`.
+- **Nothing loads?** A firewall may be in the way. With ufw, run `sudo ufw allow 8822/tcp`. On a Mac, allow incoming connections for Python in System Settings → Network → Firewall.
 - **No password.** `--login none` lets everyone in who can reach the port. That is everyone on the same Wi-Fi, so use it only on a network where you trust every device.
 
 ### Tailscale without --lan
@@ -172,6 +173,7 @@ Click Settings at the bottom left. Changes apply at once, and each device keeps 
 - **Files**: hidden files, sort order, folders first, and whether to ask before deleting.
 - **Notices**: which events count, how long a command must run, warnings when memory, VRAM or a disk is nearly full or when the GPU stops after a long run, and an optional sound, which also works on http addresses.
 - **Shortcuts**: click one and press the new keys. If they were already in use, the other action loses them.
+- **Access**: the addresses other devices can open, and changing the password. From the server itself, the old password is not needed.
 - **App**: download the desktop app or, inside the app, switch to another computer, keep the window on top, and open it at login (Mac and Windows). You can also share the settings of one device and use them on another.
 
 SF Mono belongs to Apple and cannot be shipped with the page. The Mac app and Safari can use it directly. Other browsers need it installed from https://developer.apple.com/fonts/ and show JetBrains Mono until then.
@@ -208,7 +210,7 @@ Every request, static files included, passes three checks:
 
 1. **The address it arrived on.** Without `--lan`, only 127.0.0.1 is open. With it, every other address requires login, unless you chose `--login none`. After a wrong password the next try from that address has to wait a second.
    127.0.0.1 needs no password but accepts only your own user's connections. Other accounts on the machine could otherwise reach it, since binding to loopback does not stop them.
-   The server looks up the uid at the other end of the connection in `/proc/net/tcp` and refuses anyone else.
+   The server looks up the uid at the other end of the connection in `/proc/net/tcp` (on a Mac, in the kernel's own table of connections) and refuses anyone else.
    SSH forwarding and a userspace tailscaled both run under your account, so they pass.
 2. **The Host header** must be an IP address, `localhost`, a machine name without dots, or `*.ts.net`. This blocks DNS rebinding.
 3. **WebSockets and every request that changes something** need an Origin that matches the Host, so other web pages cannot connect behind your back.
@@ -225,6 +227,17 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 - **`KillMode=process`**: if the web service started the tmux server, that server is in the service's cgroup, and the default setting would kill every session when the service restarts.
 - **PATH is copied from the shell you run the script in**, so `python3` in a new terminal is the one you normally use.
 
+## On a Mac
+
+[Installing it](../README.md#quick-start) takes Homebrew's `tmux` and `bash`, and a virtual environment in `.venv`. After that the same `./autostart.sh on`, `off` and `status` work, with a few differences:
+
+- **It starts when you log in, not at boot.** The script writes `~/Library/LaunchAgents/com.webterm.server.plist`. After a restart, someone has to log in to the Mac first.
+- **A sleeping Mac cannot be reached.** Turn on "Prevent automatic sleeping when the display is off" in System Settings → Energy, or in Battery → Options on a laptop. A laptop with its lid closed still sleeps, unless it has power and an external display.
+- **New terminals run bash**, also if your own shell is zsh. They read `~/.bash_profile`, not `~/.zshrc`.
+- **An icon to click.** `mac/make-app.sh` makes a small app and puts a shortcut on the desktop. It starts the server if needed and opens the page. This is not the [desktop app](#the-desktop-app), which connects to any server.
+- **Deleted files go to `~/.local/share/Trash/files`**, not to the Trash in the Dock. Undo works as usual, but Empty Trash does not remove them.
+- **No GPU numbers** in the system monitor, because they come from `nvidia-smi`.
+
 ## What is stored
 
 - Programs stay alive in a private tmux (`tmux -L webterm`, configured in `engine.conf`) that is separate from your own. Restarting the web service must not end your programs, and tmux already does that reliably, so this layer is not reinvented.
@@ -237,8 +250,8 @@ The log is `logs/webterm.log`. Two details of the unit matter:
 ### Tests
 
 ```bash
-python3 tests/test_server.py    # server, about 20 seconds
-python3 tests/e2e.py            # the page in headless Chrome, fifteen groups in parallel, about 30 seconds (pip install websocket-client)
+python3 tests/test_server.py    # server, about 40 seconds
+python3 tests/e2e.py            # the page in headless Chrome, seventeen groups in parallel, about 30 seconds (pip install websocket-client)
 cd app && npm ci && npm test    # desktop app; without a display, run node test/app.js --headless
 ```
 

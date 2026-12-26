@@ -39,8 +39,8 @@ import notes
 import revive
 import sysmon
 
-LINUX = sys.platform.startswith("linux")
-if sys.platform == "darwin":
+MAC = sys.platform == "darwin"
+if MAC:
     import macos
     BASH = macos.bash()
 else:
@@ -106,6 +106,13 @@ def tcp_owner(table, client, server):
     return None
 
 
+def connection_owner(client, server):
+    """本机的一条连接，那一头是哪个用户的。"""
+    if MAC:
+        return macos.tcp_owner(macos.tcp_table(), client, server)
+    return tcp_owner(Path("/proc/net/tcp").read_text(), client, server)
+
+
 def parse_host(value):
     """Host 头 → (小写主机名, 端口或 None)；不像话的返回 (None, None)。"""
     if re.fullmatch(r"[A-Za-z0-9._:\[\]-]+", value):
@@ -160,7 +167,7 @@ async def guard(request, handler):
     if not peer or not ours:
         raise web.HTTPForbidden(text=say("连接已经断了", "The connection is gone"))
     local = ipaddress.ip_address(ours[0]).is_loopback
-    if local and LINUX and tcp_owner(Path("/proc/net/tcp").read_text(), peer, ours) != os.getuid():
+    if local and connection_owner(peer, ours) != os.getuid():
         raise web.HTTPForbidden(text=say("只接受本用户自己的连接", "Only connections from this user are accepted"))
     host = request.headers.get("Host", "")
     if not host_allowed(host):
@@ -213,7 +220,7 @@ async def show_access(request):
     gate = request.app[LOGIN]
     kind = None if gate is None else "none" if isinstance(gate, login.Nobody) else "password" if isinstance(gate, login.Password) else "portboard"
     port = request.get_extra_info("sockname")[1]
-    found = []
+    found = [{"url": f"http://{address}:{port}/", "tailscale": True} for address in await asyncio.to_thread(login.own_tailnet)]
     if gate:
         for address in await asyncio.to_thread(login.addresses):
             tail = ipaddress.ip_address(address) in TAILNET
@@ -451,7 +458,7 @@ RUNNERS = re.compile(r"(python|node|bun|deno|ruby|perl|bash|sh|zsh|uv|npx|sudo|e
 AGENTS = {"claude", "codex", "gemini", "opencode", "aider"}  # 整屏聊天的程序，做完了不会退出，要看画面动不动
 
 
-if sys.platform == "darwin":
+if MAC:
     from macos import read_argv, terminal_group
 else:
     def read_argv(pid):
@@ -743,38 +750,55 @@ class Engine:
 # ---------- 录像 ----------
 
 
-class LogTail:
-    """从最近的一段开始读录像，读到头以后等新内容。落后太多就跳到末尾附近，不慢慢追。"""
+class LogWatch:
+    """盯着一个录像文件夹：里面有动静，fd 就可读。"""
 
-    REPLAY, BEHIND, RESUME = 1024 * 1024, 1536 * 1024, 256 * 1024
-    LIVE, GAP = "live", "gap"
-    POLL = 0.03
     IN_MODIFY, IN_CREATE = 0x2, 0x100
 
     def __init__(self, directory):
-        self.directory = directory
-        self.segment, self.offset = self._back(self.REPLAY)
-        self.loop, self.changed = asyncio.get_running_loop(), asyncio.Event()
-        self.fd = -1
-        if not LINUX:  # macOS 没有 inotify，items() 里改成每 POLL 秒看一眼
-            return
         libc = ctypes.CDLL(None, use_errno=True)
         self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         if self.fd < 0 or libc.inotify_add_watch(self.fd, os.fsencode(directory), self.IN_MODIFY | self.IN_CREATE) < 0:
             error = ctypes.get_errno()
             self.close()
             raise OSError(error, os.strerror(error))
-        self.loop.add_reader(self.fd, self._wake)
 
-    def _wake(self):
+    def follow(self, path):
+        """接下来要读这一段。inotify 盯着文件夹就够了，macOS 上得单独盯它。"""
+
+    def drain(self):
         with contextlib.suppress(BlockingIOError):
             os.read(self.fd, 65536)
-        self.changed.set()
 
     def close(self):
         if self.fd >= 0:
-            self.loop.remove_reader(self.fd)
             os.close(self.fd)
+
+
+if MAC:
+    from macos import LogWatch  # noqa: F811
+
+
+class LogTail:
+    """从最近的一段开始读录像，读到头以后等新内容。落后太多就跳到末尾附近，不慢慢追。"""
+
+    REPLAY, BEHIND, RESUME = 1024 * 1024, 1536 * 1024, 256 * 1024
+    LIVE, GAP = "live", "gap"
+
+    def __init__(self, directory):
+        self.directory = directory
+        self.segment, self.offset = self._back(self.REPLAY)
+        self.loop, self.changed = asyncio.get_running_loop(), asyncio.Event()
+        self.watch = LogWatch(directory)
+        self.loop.add_reader(self.watch.fd, self._wake)
+
+    def _wake(self):
+        self.watch.drain()
+        self.changed.set()
+
+    def close(self):
+        self.loop.remove_reader(self.watch.fd)
+        self.watch.close()
 
     def _sizes(self):
         sizes = {}
@@ -812,6 +836,7 @@ class LogTail:
             if live and self._sizes() and self._behind():
                 self.segment, self.offset = self._back(self.RESUME)
                 yield self.GAP
+            self.watch.follow(self.directory / f"{self.segment:08d}")  # 先盯上再读，读完以后写进来的才不会漏
             following = (self.directory / f"{self.segment + 1:08d}").exists()  # 先看有没有下一段，再读，才不会漏掉这段的结尾
             if data := self._read():
                 self.offset += len(data)
@@ -822,11 +847,7 @@ class LogTail:
                 if not live:
                     live = True
                     yield self.LIVE
-                if self.fd < 0:
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(self.changed.wait(), self.POLL)
-                else:
-                    await self.changed.wait()
+                await self.changed.wait()
 
 
 # ---------- 补全 ----------
@@ -894,13 +915,13 @@ class Pty:
         try:
             self.resize(*size)
             os.set_blocking(self.fd, False)
-            if LINUX:
-                self.proc = await asyncio.create_subprocess_exec(
-                    "setsid", "--ctty", *argv, env=env, stdin=slave, stdout=slave, stderr=slave
-                )
-            else:  # macOS 没有 setsid 命令
+            if MAC:  # 没有 setsid 命令
                 self.proc = await asyncio.create_subprocess_exec(
                     *argv, env=env, stdin=slave, stdout=slave, stderr=slave, preexec_fn=macos.ctty
+                )
+            else:
+                self.proc = await asyncio.create_subprocess_exec(
+                    "setsid", "--ctty", *argv, env=env, stdin=slave, stdout=slave, stderr=slave
                 )
         except BaseException:
             os.close(self.fd)
@@ -1089,6 +1110,11 @@ def read_file(path):
             "version": hashlib.sha256(data).hexdigest() if not cut and os.access(path, os.W_OK) and text_style(data) else None}  # 有它才能改
 
 
+def extra_attributes(path):
+    """文件上额外的属性（ACL、标签这些）。换成新文件会丢掉它们。"""
+    return macos.extra_attributes(path) if MAC else os.listxattr(path)
+
+
 class Changed(Exception):
     pass
 
@@ -1111,7 +1137,7 @@ def save_file(path, text, version):
         raise OSError(errno.EFBIG, say("太大了，最多 512 KB", "Too large, the limit is 512 KB"))
     folder, name = os.path.split(path)
     # 换成新文件最稳，但硬链接、别人的文件、带特殊属性的，换了就不是原来那个，只能就地写
-    if info.st_nlink == 1 and info.st_uid == os.geteuid() and not os.listxattr(path) and os.access(folder, os.W_OK):
+    if info.st_nlink == 1 and info.st_uid == os.geteuid() and not extra_attributes(path) and os.access(folder, os.W_OK):
         draft = os.path.join(folder, f".{name[:80]}.{secrets.token_hex(4)}.webterm")
         try:
             with open(draft, "xb") as file:
@@ -1167,7 +1193,7 @@ def move_to_trash(path):
     """返回它在回收站里的路径。"""
     path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))  # 链接本身不跟过去
     trash, top = trash_for(path)
-    if Path(path).is_relative_to(trash):
+    if Path(path).is_relative_to(os.path.realpath(trash)):
         raise OSError(errno.EINVAL, say("它已经在回收站里了", "It is already in the trash"))
     for folder in ("files", "info"):
         (trash / folder).mkdir(mode=0o700, exist_ok=True)
@@ -1438,12 +1464,13 @@ async def send_file(path, response, request):
 async def send_folder(path, response, request):
     os.listdir(path)  # 看不了的话，现在就说
     tar = await asyncio.create_subprocess_exec("tar", "-czf", "-", "-C", os.path.dirname(path), "--", os.path.basename(path),
-                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                                               stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                               env={**os.environ, "COPYFILE_DISABLE": "1"})  # 不然 macOS 会往包里塞 ._ 开头的小文件
     try:
         await response.prepare(request)
         while chunk := await tar.stdout.read(1 << 18):
             await response.write(chunk)
-        return await tar.wait() < 2  # 1 是打包的时候有文件在变，不要紧；2 是有东西读不了
+        return await tar.wait() < (1 if MAC else 2)  # GNU tar：1 是打包的时候有文件在变，不要紧；2 是有东西读不了。macOS 的读不了也是 1
     finally:
         if tar.returncode is None:
             tar.kill()
@@ -1668,6 +1695,8 @@ def welcome(args, gate):
     fresh = gate and gate.ensure()
     print(say("WebTerm 的地址：", "Open WebTerm at:"))
     print(f"  http://127.0.0.1:{args.port}/   " + say("（这台机器自己）", "(this machine)"))
+    for address in login.own_tailnet():
+        print(f"  http://{address}:{args.port}/   " + say("(Tailscale，不用密码)", "(Tailscale, no password)"))
     for address in login.addresses() if gate else ():
         tail = ipaddress.ip_address(address) in TAILNET
         if gate.tailnet or not tail:

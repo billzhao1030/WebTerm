@@ -2,7 +2,7 @@
 <h1 align="center">WebTerm</h1>
 
 <p align="center">
-  <strong>The terminals of your Linux machine, in any browser or a desktop app.</strong><br>
+  <strong>The terminals of your Linux machine or Mac, in any browser or a desktop app.</strong><br>
   Every command is a card. Every terminal keeps running when you close the window.<br>
   Leave your laptop, open your phone, and carry on.
 </p>
@@ -12,6 +12,7 @@
   <a href="https://github.com/billzhao1030/WebTerm/actions/workflows/build.yml"><img src="https://github.com/billzhao1030/WebTerm/actions/workflows/build.yml/badge.svg?branch=main" alt="Build"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3b3978" alt="Python 3.11 or later">
   <img src="https://img.shields.io/badge/build%20step-none-2d6a4f" alt="No build step">
+  <img src="https://img.shields.io/badge/server-Linux%20%7C%20Mac-5b3a8c" alt="The server runs on Linux and Mac">
   <img src="https://img.shields.io/badge/app-Mac%20%7C%20Windows%20%7C%20Linux-1f4e79" alt="Apps for Mac, Windows and Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-444" alt="MIT license"></a>
 </p>
@@ -31,7 +32,7 @@
 
 ## Why
 
-You have a strong Linux machine, and you are usually sitting at another one. SSH gets you in, but the
+You have a strong machine, and you are usually sitting at another one. SSH gets you in, but the
 connection drops when the laptop sleeps, output scrolls into one long wall of text, and moving a file or
 checking the GPU means one more tool. WebTerm puts all of that on one page.
 
@@ -107,7 +108,9 @@ checking the GPU means one more tool. WebTerm puts all of that on one page.
 
 ## Quick start
 
-On the Linux machine you want to reach. It needs `tmux` and Python 3.11 or later, but no root.
+Install it on the machine you want to reach.
+
+**Linux.** It needs `tmux` and Python 3.11 or later, but no root.
 
 ```bash
 git clone https://github.com/billzhao1030/WebTerm.git
@@ -116,7 +119,18 @@ python3 -m pip install aiohttp
 ./autostart.sh on --lan
 ```
 
-It starts now and again at every boot, and tells you where to go:
+**Mac.** With [Homebrew](https://brew.sh). The bash that comes with macOS is too old, so WebTerm uses the one from Homebrew.
+
+```bash
+brew install tmux bash python
+git clone https://github.com/billzhao1030/WebTerm.git
+cd WebTerm
+python3 -m venv .venv
+.venv/bin/pip install aiohttp psutil
+./autostart.sh on --lan
+```
+
+It starts now and again by itself after a restart, and tells you where to go:
 
 ```
 Open WebTerm at:
@@ -133,10 +147,12 @@ the Tailscale address both work. The certificate is self-signed, so the browser 
 | You want to | Run |
 |---|---|
 | Just try it on this machine | `python3 server.py` |
-| Set your own password | `python3 server.py --password` |
+| Set your own password | Settings → Access in the page, or `python3 server.py --password` |
 | Skip the password, on a network where you trust everyone | `./autostart.sh on --lan --login none` |
 | Keep it off the network and come in through SSH | `./autostart.sh on`, then `ssh -N -L 8822:127.0.0.1:8822 you@server` on your own computer |
 | Remove the service | `./autostart.sh off` |
+
+On a Mac, use `.venv/bin/python` where the table says `python3`. A sleeping Mac cannot be reached, so [keep it awake](docs/guide.md#on-a-mac).
 
 > [!WARNING]
 > Whoever gets in can run any command as you. Do not put WebTerm on the public internet, and use `--login none` only where you trust every device.
@@ -167,7 +183,7 @@ input box → server.py → bash (shell.bash puts invisible marks around prompts
 ```
 
 - **A private tmux keeps programs alive**, so restarting the web service never ends them. It is separate from your own tmux.
-- **The server is plain Python with one dependency**, `aiohttp`. The page is plain JavaScript, with no bundler and nothing to compile.
+- **The server is plain Python with one dependency**, `aiohttp`, plus `psutil` on a Mac. The page is plain JavaScript, with no bundler and nothing to compile.
 - **Everything stays on your machine.** There is no account, no cloud service and no tracking.
 
 ```
@@ -178,6 +194,7 @@ input box → server.py → bash (shell.bash puts invisible marks around prompts
 ├── revive.py          Brings terminals back after a restart
 ├── shell.bash         Marks around prompts and commands
 ├── sysmon/            System monitor
+├── macos.py, mac/     What a Mac does differently, and its start scripts
 ├── static/            The page: cards, files, settings, themes
 ├── app/               Desktop app (Electron)
 └── tests/             Server, browser and app tests
@@ -185,7 +202,7 @@ input box → server.py → bash (shell.bash puts invisible marks around prompts
 
 ## Status
 
-WebTerm is young. It is developed and used on one Ubuntu machine. Each push is tested on GitHub, where the apps are also built and started on Mac, Windows and Linux.
+WebTerm is young. It is developed and used on one Ubuntu machine, and the server for Mac is new. Each push is tested on GitHub: the server on Linux and Mac, and the apps on Mac, Windows and Linux.
 Safari, Firefox, real phones and real Chinese input methods have not been tested by hand yet. [Reports are welcome](https://github.com/billzhao1030/WebTerm/issues).
 
 To run the tests or build the app yourself, see [Development](docs/guide.md#development).
@@ -199,7 +216,7 @@ If WebTerm helps your work, you can cite it:
   author  = {Zhao, Xunyi},
   title   = {{WebTerm}: Terminals of a Linux Machine in the Browser or a Desktop App},
   year    = {2026},
-  version = {1.3.0},
+  version = {1.4.0},
   url     = {https://github.com/billzhao1030/WebTerm}
 }
 ```

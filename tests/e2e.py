@@ -1597,7 +1597,7 @@ class Run:
         assert int(info("pane_width")[0]) == left + 13, "没动却挪了"
         # 上下分格，状态栏放在上面
         tmux("set", "-g", "status-position", "top", sock=OUT)
-        tmux("split-window", "-v", "-t", "split", "bash --norc", sock=OUT)
+        tmux("split-window", "-v", "-t", "split:.1", "bash --norc", sock=OUT)  # 右边那格
         wide, tall = int(info("pane_width")[0]), info("pane_height")
         x, y, w, h = spot(wide + 20, int(tall[1]) + 1)
         hover(x, y - 2, "y", "上下的线")

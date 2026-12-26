@@ -7,33 +7,44 @@
 const GRAB = { x: 6, y: 3 }; // 线两边各多出几个像素
 const LINES = { x: /[│┃║|├┤┣┫╠╣]/, y: /[─━═┬┴┳┻╦╩-]/ };
 
-// tmux 的布局：`119x51,0,0{59x51,0,0,1,59x51,60,0,2}`，花括号是左右，方括号是上下。
-// 返回每条分隔线：{ axis: 'x' 左右拖, at: 第几列, from, to: 从第几行到第几行 }，axis 是 'y' 就行列对调
-function dividersOf(layout = '') {
-  const found = [];
-  let rest = layout.replace(/^[0-9a-f]{4},/, '');
+// tmux 的布局读成一棵树：{ x, y, width, height, axis, inside }，axis 是 'x' 表示里面的左右排，'y' 上下排，没有就是一个窗格。
+// 3.8 起是 JSON：t 是 h 左右、v 上下、p 窗格，c 是里面的；有 z 的是浮在上面的窗格，不占格子。
+const fromJson = ({ t, x, y, w: width, h: height, c = [] }) => ({ x, y, width, height, axis: { h: 'x', v: 'y' }[t], inside: c.filter(({ z }) => z === undefined).map(fromJson) });
+
+// 以前是 `d0b3,119x51,0,0{59x51,0,0,1,59x51,60,0,2}`，花括号是左右，方括号是上下。
+function fromText(text) {
+  let rest = text.replace(/^[0-9a-f]{4},/, '');
   const cell = () => {
     const size = rest.match(/^(\d+)x(\d+),(\d+),(\d+)(,\d+)?/);
     if (!size) throw new Error('layout');
     rest = rest.slice(size[0].length);
     const [width, height, x, y] = size.slice(1, 5).map(Number);
     const close = { '{': '}', '[': ']' }[rest[0]];
+    const inside = [];
     if (close) {
-      const inside = [];
       do {
         rest = rest.slice(1);
         inside.push(cell());
       } while (rest[0] === ',');
       if (rest[0] !== close) throw new Error('layout');
       rest = rest.slice(1);
-      for (const one of inside.slice(0, -1)) {
-        found.push(close === '}' ? { axis: 'x', at: one.x + one.width, from: y, to: y + height - 1 } : { axis: 'y', at: one.y + one.height, from: x, to: x + width - 1 });
-      }
     }
-    return { x, y, width, height };
+    return { x, y, width, height, axis: { '}': 'x', ']': 'y' }[close], inside };
+  };
+  return cell();
+}
+
+// 每条分隔线：{ axis: 'x' 左右拖, at: 第几列, from, to: 从第几行到第几行 }，axis 是 'y' 就行列对调
+function dividersOf(layout = '') {
+  const found = [];
+  const walk = ({ x, y, width, height, axis, inside }) => {
+    inside.forEach(walk);
+    for (const one of inside.slice(0, -1)) {
+      found.push(axis === 'x' ? { axis, at: one.x + one.width, from: y, to: y + height - 1 } : { axis, at: one.y + one.height, from: x, to: x + width - 1 });
+    }
   };
   try {
-    cell();
+    walk(layout[0] === '{' ? fromJson(JSON.parse(layout).L) : fromText(layout));
   } catch {
     return []; // 认不出的布局就当没有，照原来的样子用
   }

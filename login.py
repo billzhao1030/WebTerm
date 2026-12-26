@@ -7,10 +7,12 @@
 本机自己的连接（包括 SSH 转发）不走这里，见 server.py 的 guard。
 """
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -34,6 +36,21 @@ def addresses():
     out = subprocess.run(["ip", "-4", "-o", "addr", "show", "up"], capture_output=True, text=True).stdout
     rows = (line.split() for line in out.splitlines())
     return [row[3].split("/")[0] for row in rows if not row[1].startswith(("lo", "docker", "br-", "veth", "virbr"))]
+
+
+def own_tailnet():
+    """你自己用用户态跑的 tailscaled 的地址。它没有网卡，addresses() 看不到；从那边来的都像本机连进来的，不用密码。"""
+    found = []
+    running = subprocess.run(["ps", "-xww", "-o", "args="], capture_output=True, text=True).stdout
+    for line in running.splitlines():
+        program, _, rest = line.partition(" ")
+        if program.rpartition("/")[2] != "tailscaled" or "userspace-networking" not in rest:
+            continue
+        where = re.search(r"-socket[= ](\S+)", rest)
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):  # 没装 tailscale 命令，或者它没反应
+            out = subprocess.run(["tailscale", *([f"--socket={where[1]}"] if where else []), "ip", "-4"], capture_output=True, text=True, timeout=3).stdout
+            found += out.split()
+    return found
 
 
 class Password:

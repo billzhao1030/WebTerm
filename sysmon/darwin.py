@@ -6,6 +6,8 @@ import time
 
 import psutil
 
+from macos import plain_argv
+
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 SKIP_NICS = ("lo", "bridge", "awdl", "llw", "utun", "anpi", "gif", "stf", "ap")
 
@@ -37,7 +39,7 @@ def describe(pid):
     try:
         p = psutil.Process(pid)
         try:
-            argv = [a for a in p.cmdline() if a]
+            argv = plain_argv([a for a in p.cmdline() if a])
         except psutil.AccessDenied:
             argv = []
         if not argv:

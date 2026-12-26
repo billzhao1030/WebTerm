@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 生成 mac/WebTerm.app（点它 = 跑 mac/launch.sh），并在桌面放一个快捷方式。
 set -e
+say() { case "${LC_ALL:-$LANG}" in zh*) echo "$1" ;; *) echo "$2" ;; esac; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/mac/WebTerm.app"
 rm -rf "$APP"
@@ -42,4 +43,4 @@ touch "$APP"
 
 ln -sfn "$APP" "$HOME/Desktop/WebTerm"
 echo "✓ $APP"
-echo "✓ 桌面快捷方式：~/Desktop/WebTerm"
+say "✓ 桌面快捷方式：~/Desktop/WebTerm" "✓ Shortcut on the desktop: ~/Desktop/WebTerm"

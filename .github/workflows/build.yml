@@ -1,4 +1,4 @@
-# 每次推送：测服务器，三种系统上打包 App 并启动测试。推 v 开头的 tag 时再发到 Releases。
+# 每次推送：在 Linux 和 Mac 上测服务器，三种系统上打包 App 并启动测试。推 v 开头的 tag 时再发到 Releases。
 name: build
 on:
   push:
@@ -11,12 +11,18 @@ permissions:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.13" }
-      - run: sudo apt-get update -q && sudo apt-get install -yq tmux && pip install -q aiohttp
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq tmux && pip install -q aiohttp
+      - if: runner.os == 'macOS'
+        run: brew install -q tmux bash && pip install -q aiohttp psutil
       - run: python tests/test_server.py
 
   app:

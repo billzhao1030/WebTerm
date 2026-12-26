@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# WebTerm 开机自启的开关（systemd 用户服务）。
+# WebTerm 开机自启的开关（systemd 用户服务）。在 Mac 上会转给 mac/autostart.sh，用法一样。
 #
 #   ./autostart.sh on [server.py 的参数]   # 装上并立刻启动（之后开机自动起，挂了 3 秒后自动拉起）
 #   ./autostart.sh off                     # 取消自启并停掉网页服务（终端不受影响）
 #   ./autostart.sh status
 set -e
+[ "$(uname)" = Darwin ] && exec "$(dirname "$0")/mac/autostart.sh" "$@"
 say() { case "${LC_ALL:-$LANG}" in zh*) echo "$1" ;; *) echo "$2" ;; esac; }
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 UNIT_DIR="$HOME/.config/systemd/user"

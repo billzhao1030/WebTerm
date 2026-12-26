@@ -23,5 +23,9 @@ fi
 if up; then
   open -a "Google Chrome" "$URL" 2>/dev/null || open "$URL"
 else
-  osascript -e "display alert \"WebTerm 没能启动\" message \"看看日志：$ROOT/logs/webterm.log\""
+  case "$(defaults read -g AppleLocale 2>/dev/null)" in
+    zh*) title="WebTerm 没能启动" text="看看日志：" ;;
+    *) title="WebTerm did not start" text="See the log: " ;;
+  esac
+  osascript -e "display alert \"$title\" message \"$text$ROOT/logs/webterm.log\""
 fi
