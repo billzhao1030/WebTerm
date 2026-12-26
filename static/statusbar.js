@@ -102,7 +102,7 @@ class Pet {
 
   // 你按了一下键，它也敲一下
   type(strokes) {
-    if (!this.sheet?.type || calm.matches) return;
+    if (!this.sheet?.type || !prefs.petTypes || calm.matches) return;
     this.typedAt = performance.now();
     this.strokes = strokes;
     this.wake();
@@ -134,7 +134,7 @@ class Pet {
     }
     this.x = Math.min(this.to, Math.max(this.from, this.x));
     const odd = this.step % 2;
-    const frames = this.sheet[pose];
+    const frames = (pose === 'type' && this.sheet.alone[prefs.petTypist]) || this.sheet[pose];
     const frame = pose === 'type' ? frames[idle < TYPE_PAUSE ? 1 + this.strokes % 2 : 0] : frames[this.step % frames.length];
     const up = pose === 'hop' ? [0, 5, 7, 5][this.step % 4] : pose === 'run' ? odd : 0;
     const x = Math.round(this.x * devicePixelRatio) / devicePixelRatio; // 停在整像素上，不然会糊

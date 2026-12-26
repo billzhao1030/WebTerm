@@ -95,6 +95,7 @@ function control(key, { type, options, min, max, step, unit }) {
     input.dataset.set = key;
     return input;
   }
+  if (type === 'pets') return petPicker();
   if (type === 'text' || type === 'color') {
     const input = el('input', { type, value, spellcheck: false, onchange: () => change(key, input.value) });
     input.dataset.set = key;

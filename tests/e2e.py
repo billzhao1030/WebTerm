@@ -1753,20 +1753,65 @@ class Run:
         hands = f"[...{top}.querySelectorAll('.typist')].map(n=>n.sheet.type.indexOf(Math.round(-parseFloat(n.style.backgroundPositionX)/n.sheet.width))).join('')"
         self.p.js(f"setPrefs({{pet:'couple'}}).then(()=>{view(name)}.term.focus())")
         self.p.wait(f"{hands}==='00'", "歇着")
-        seen = set()
-        for _ in range(4):
-            time.sleep(0.09)
-            self.p.key("x")
-            seen.add(self.p.js(f"{hands}+{pet}.element.dataset.pose"))
-        assert seen == {"12type", "21type"}, seen
+        # 底下是两只在跑的话，打字时只出来一只敲。谁来敲、敲不敲都能设
+        frame = f"Math.round(-parseFloat({pet}.element.style.backgroundPositionX)/{pet}.sheet.width)"
+        def types(times=4):
+            seen = set()
+            for _ in range(times):
+                time.sleep(0.09)
+                self.p.key("x")
+                seen.add(self.p.js(f"[{hands},{pet}.element.dataset.pose,{frame}].join()"))
+            return seen
+        assert types() == {"12,type,14", "21,type,15"}, "只有 Bubu 在敲"
         self.shot("skin-typing")
         self.p.wait(f"{hands}==='00'", "停手就歇着")
         self.p.wait(f"{pet}.element.dataset.pose!=='type'", "收起电脑")
+        for who, frames in (("panda", {"17", "18"}), ("both", {"11", "12"})):
+            self.p.js(f"setPrefs({{petTypist:'{who}'}}).then(()=>{view(name)}.term.focus())")
+            assert {v.split(",")[2] for v in types()} == frames, who
+        self.p.js(f"{pet}.typedAt=-Infinity;setPrefs({{petTypes:false,petTypist:'bear'}}).then(()=>{view(name)}.term.focus())")
+        assert all(",type," not in v for v in types(2)), "关掉就不敲"
+        self.p.js("setPrefs({petTypes:true}).then(()=>true)")
         tmux("send-keys", "-t", "工作", "C-u", sock=OUT)  # 刚才打的几个 x
-        for kind, count in (("typing", 2), ("none", 0)):
-            self.p.js(f"setPrefs({{topPets:'{kind}'}}).then(()=>true)")
-            assert self.p.js(f"{top}.childElementCount") == count, kind
-        self.p.js("setPrefs({topPets:'all'}).then(()=>true)")
+        # 上面那栏：在设置里选要哪几只，在栏上拖着换位置
+        self.p.js("openSettings('tmux');true")
+        choice = lambda pet: f"document.querySelector('#settings [data-set=\"topRow={pet}\"]')"
+        row = "prefs.topRow.map(p=>p[0]).join()"
+        where = f"Object.fromEntries([...{top}.children].map(n=>[n.dataset.pet,Math.round({top}.getBoundingClientRect().right-n.getBoundingClientRect().right)]))"
+        before = self.p.js(where)
+        for off in ("cookie", "nap"):
+            self.p.js(f"{choice(off)}.click();true")
+            self.p.wait(f"{choice(off)}.getAttribute('aria-pressed')==='false'", "拿掉了")
+        self.p.js(f"{choice('cat')}.click();true")
+        self.p.wait(f"{row}==='typeDudu,typeBubu,kiss,bamboo,tea,peek,heart,scarf,cat'", "选好了")
+        after = self.p.js(where)
+        assert all(after[pet] == before[pet] for pet in after if pet != "cat"), (before, after)
+        self.p.js(f"{choice('cat')}.scrollIntoView({{block:'center'}});true")
+        self.shot("top-picker")
+        self.p.key("Escape")
+        def slide(pet, dx):
+            x, y = self.p.js(f"(r=>[r.x+r.width/2,r.y+r.height/2])({top}.querySelector('[data-pet={pet}]').getBoundingClientRect())")
+            self.p.mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+            for part in (0.3, 0.7, 1):
+                self.p.mouse("mouseMoved", x + dx * part, y, button="left", buttons=1)
+            self.p.mouse("mouseReleased", x + dx, y, button="left", clickCount=1)
+        slide("kiss", -500)  # 拖到左边空着的地方，别的不动
+        moved = self.p.js(where)
+        assert abs(moved["kiss"] - after["kiss"] - 500) <= 1 and all(moved[pet] == after[pet] for pet in after if pet != "kiss"), (after, moved)
+        slide("kiss", 500 - 20)  # 拖到别的身上，挨着的让开，谁也不压着谁
+        self.p.wait(f"{row}.split(',').length===9", "一只没少")
+        spots = self.p.js(f"[...{top}.children].map(n=>n.getBoundingClientRect()).map(r=>[r.left,r.right])")
+        assert all(b[1] <= a[0] - 12 for a, b in zip(spots, spots[1:])) and spots[0][1] <= self.p.js(f"{top}.getBoundingClientRect().right") + 1, spots
+        assert self.p.js("JSON.parse(localStorage.prefs).topRow.length") == 9
+        assert self.p.js(f"document.activeElement==={view(name)}.term.textarea"), "拖完接着打字"
+        self.shot("top-dragged")
+        self.p.js("openSettings('tmux');true")
+        tool = lambda text: f"[...document.querySelectorAll('#settings .pet-tools button')].find(b=>b.textContent==='{text}').click();true"
+        self.p.js(tool("都不要")); self.p.wait(f"{top}.childElementCount===0", "都拿掉")
+        self.p.js(tool("都放上")); self.p.wait(f"{top}.childElementCount===14", "都放上")
+        self.p.js("setPrefs({topRow:DEFAULTS.topRow}).then(()=>true)")
+        self.p.key("Escape")
+        self.p.js(f"{view(name)}.term.focus();true")
         # 有输出就跑，停了就站住，久了睡觉，点一下会跳
         tmux("send-keys", "-t", "工作", "for i in $(seq 40); do echo $i; sleep 0.1; done", "Enter", sock=OUT)
         self.p.wait(f"{pet}.element.dataset.pose==='run'", "跑起来")

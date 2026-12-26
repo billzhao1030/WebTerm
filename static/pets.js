@@ -146,6 +146,7 @@ function pixelSheet({ body, legs, sleep, colors }, tall) {
 
 const DRAWN = { bear: { label: 'Bubu' }, panda: { label: 'Dudu' }, couple: { label: t`Bubu 和 Dudu` } };
 const FRAMES = ['stepA', 'stepB', 'stand', 'tilt', 'blink', 'joyA', 'joyB', 'sleep', 'snackA', 'snackB', 'rest', 'typeA', 'typeB'];
+const ALONE = ['rest:bear', 'typeA:bear', 'typeB:bear', 'rest:panda', 'typeA:panda', 'typeB:panda']; // 两只在一起时，只有一只敲键盘
 
 // SVG 照屏幕的实际像素画成位图。直接用 SVG 的话，每走一步浏览器都要重画一遍
 async function paintSvg(svg) {
@@ -160,8 +161,9 @@ async function paintSvg(svg) {
 function drawnSheet(kind, tall) {
   const dots = Math.round(tall * devicePixelRatio);
   const wide = Math.round(dots * BUBU_KINDS[kind].wide / BUBU_TALL);
-  const sheet = { url: '', width: wide / devicePixelRatio, height: dots / devicePixelRatio, count: FRAMES.length, run: [0, 2, 1, 2], stand: [2, 2, 4, 2, 3, 3, 2, 8, 9, 8, 9, 8, 9, 4], blink: 4, hop: [5, 6], sleep: [7], type: [10, 11, 12] };
-  sheet.ready = paintSvg(bubuSvg(kind, FRAMES, wide, dots)).then((url) => { sheet.url = url; });
+  const frames = kind === 'couple' ? [...FRAMES, ...ALONE] : FRAMES;
+  const sheet = { url: '', width: wide / devicePixelRatio, height: dots / devicePixelRatio, count: frames.length, run: [0, 2, 1, 2], stand: [2, 2, 4, 2, 3, 3, 2, 8, 9, 8, 9, 8, 9, 4], blink: 4, hop: [5, 6], sleep: [7], type: [10, 11, 12], alone: kind === 'couple' ? { bear: [13, 14, 15], panda: [16, 17, 18] } : {} };
+  sheet.ready = paintSvg(bubuSvg(kind, frames, wide, dots)).then((url) => { sheet.url = url; });
   return sheet;
 }
 

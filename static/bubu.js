@@ -121,7 +121,10 @@ const bubuFaces = (zoom) => `<svg xmlns="http://www.w3.org/2000/svg" width="${48
 const BUBU_KINDS = {
   bear: { left: -16, wide: 188, draw: (pose, part) => part('bear', pose, 1) },
   panda: { left: 116, wide: 188, draw: (pose, part) => part('panda', pose, 1) },
-  couple: { left: -18, wide: 338, draw: (pose, part) => part('bear', pose, 1) + part('panda', TURNED[pose] ?? pose, -1),
+  couple: { left: -18, wide: 338, draw: (pose, part) => { // typeA:bear 是只有小熊在敲，另一只先不画
+    const [how, only] = pose.split(':');
+    return only ? part(only, how, 1) : part('bear', how, 1) + part('panda', TURNED[how] ?? how, -1);
+  },
     hearts: { joyA: [146, 64, 1], joyB: [146, 62, 1.2], sleep: [146, 100, 0.9] } },
 };
 const BUBU_TOP = 44, BUBU_TALL = 222;
@@ -141,17 +144,17 @@ function bubuSvg(kind, poses, wide, tall) {
 
 // ---------- 静止的，放在最上面那一栏 ----------
 
-// box 是画里的哪一块：[左, 上, 宽, 高]。都站在同一条线上，大小比例一样。右边的先放，放不下的就不放
-const STICKERS = [
-  { box: [-20, 30, 342, 232], who: [['bear', 'kiss'], ['panda', 'shy']], heart: [150, 56, 1.3] },
-  { box: [124, 48, 190, 214], who: [['panda', 'snackB']] },
-  { box: [124, 48, 180, 214], who: [['panda', 'drink']] },
-  { box: [-14, 48, 180, 214], who: [['bear', 'snackA']] },
-  { box: [-14, 48, 320, 124], who: [['bear', 'stand'], ['panda', 'blink']], peek: true },
-  { box: [124, 48, 180, 214], who: [['panda', 'hug']] },
-  { box: [-14, 14, 180, 248], who: [['bear', 'warm']] },
-  { box: [-24, 84, 350, 178], who: [['panda', 'sleep'], ['bear', 'sleep']], heart: [146, 100, 0.9] },
-];
+// box 是画里的哪一块：[左, 上, 宽, 高]。都站在同一条线上，大小比例一样
+const STICKERS = {
+  kiss: { box: [-20, 30, 342, 232], who: [['bear', 'kiss'], ['panda', 'shy']], heart: [150, 56, 1.3] },
+  bamboo: { box: [124, 48, 190, 214], who: [['panda', 'snackB']] },
+  tea: { box: [124, 48, 180, 214], who: [['panda', 'drink']] },
+  cookie: { box: [-14, 48, 180, 214], who: [['bear', 'snackA']] },
+  peek: { box: [-14, 48, 320, 124], who: [['bear', 'stand'], ['panda', 'blink']], peek: true },
+  heart: { box: [124, 48, 180, 214], who: [['panda', 'hug']] },
+  scarf: { box: [-14, 14, 180, 248], who: [['bear', 'warm']] },
+  nap: { box: [-24, 84, 350, 178], who: [['panda', 'sleep'], ['bear', 'sleep']], heart: [146, 100, 0.9] },
+};
 
 function bubuSticker({ box: [left, top, wide, tall], who, heart, peek }, scale) {
   const line = Math.max(0, 1.4 / scale - 4.4);

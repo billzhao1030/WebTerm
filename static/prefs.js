@@ -189,8 +189,11 @@ const SETTINGS = {
     barClock: { label: t`显示时间`, type: 'toggle', value: true, when: (p) => p.bar !== 'plain' },
     pet: { label: t`小动物`, type: 'choice', value: 'none', options: { none: t`不要`, bear: 'Bubu', panda: 'Dudu', couple: t`Bubu 和 Dudu`, cat: t`小猫`, shiba: t`柴犬`, duck: t`小鸭`, dino: t`小恐龙` }, hint: t`终端在忙它就跑，忙完了跳一跳，安静了就睡觉。点它一下试试。` },
     petSpeed: { label: t`跑多快`, type: 'range', value: 1, min: 0.4, max: 3, step: 0.2, unit: t` 倍`, when: (p) => p.pet !== 'none' },
-    topPets: { label: t`最上面那一栏`, type: 'choice', value: 'all', options: { none: t`不要`, typing: t`只放打字的两只`, all: t`都放上` }, hint: t`Bubu 和 Dudu 坐在标签右边。你一打字，电脑前的两只就跟着敲。`, when: (p) => skinned(p) || p.pet !== 'none' },
     petSize: { label: t`多大`, type: 'choice', value: '1', options: { 1: t`正好`, 1.4: t`大一点`, 1.9: t`很大` }, hint: t`大的会高出状态栏，挡住上面一点点字`, when: (p) => p.pet !== 'none' },
+    petTypes: { label: t`打字时它也敲`, type: 'toggle', value: true, when: (p) => ['bear', 'panda', 'couple'].includes(p.pet) },
+    petTypist: { label: t`谁来敲`, type: 'choice', value: 'bear', options: { bear: 'Bubu', panda: 'Dudu', both: t`两只一起` }, hint: t`只有一只敲的时候，另一只先走开，你停手了再回来`, when: (p) => p.pet === 'couple' && p.petTypes },
+    // [哪一只, 和右边那只隔多少像素]，从右往左排。有哪些见 toppets.js
+    topRow: { label: t`最上面那一栏`, type: 'pets', value: [['typeDudu', 0], ...['typeBubu', 'kiss', 'bamboo', 'tea', 'cookie', 'peek', 'heart', 'scarf', 'nap'].map((name) => [name, 13])], hint: t`点一下放上去，再点一下拿掉。放好以后，在最上面按住它左右拖，想放哪就放哪。`, when: (p) => skinned(p) || p.pet !== 'none' },
   } },
   files: { title: t`文件`, items: {
     dotfiles: { label: t`显示隐藏文件`, type: 'toggle', value: true, hint: t`名字以点开头的，比如 .config。文件栏右上角的眼睛也能开关。` },
@@ -217,6 +220,7 @@ function valid(key, value) {
   const { type, options, min, max, value: normal } = ITEMS[key];
   if (type === 'choice') return Object.hasOwn(options, value);
   if (type === 'color') return /^#[0-9a-f]{6}$/i.test(value);
+  if (type === 'pets') return Array.isArray(value) && value.length < 50 && value.every((pet) => Array.isArray(pet) && typeof pet[0] === 'string' && pet[1] >= 0 && pet[1] < 10000);
   if (type === 'range') return value >= min && value <= max;
   return typeof value === typeof normal;
 }
